@@ -134,8 +134,8 @@ extends:
                   targetPath: $(System.DefaultWorkingDirectory)/microsoft-teams-library-js-pipeline/scripts
                 - input: pipelineArtifact
                   pipeline: microsoft-teams-library-js-pipeline
-                  artifactName: SdfEv2Inputs
-                  targetPath: $(Pipeline.Workspace)/SdfEv2Inputs
+                  artifactName: CdnEv2Inputs
+                  targetPath: $(Pipeline.Workspace)/CdnEv2Inputs
             steps:
               # Non-production release jobs don't get the template-injected ARROW step, so SDF runs it explicitly.
               - task: AssetRetention@6
@@ -151,8 +151,8 @@ extends:
                 retryCountOnTaskFailure: 2
                 inputs:
                   targetType: filePath
-                  filePath: '$(Pipeline.Workspace)/SdfEv2Inputs/tools/releases/powershell-commands/verify-sdf-cdn.ps1'
-                  arguments: -CDNFeed "$(System.DefaultWorkingDirectory)/microsoft-teams-library-js-pipeline/CDNFeed"
+                  filePath: '$(Pipeline.Workspace)/CdnEv2Inputs/tools/releases/powershell-commands/verify-cdn.ps1'
+                  arguments: -Environment sdf -CDNFeed "$(System.DefaultWorkingDirectory)/microsoft-teams-library-js-pipeline/CDNFeed"
                   pwsh: true
               - task: Npm@1
                 displayName: Build NPM package for release

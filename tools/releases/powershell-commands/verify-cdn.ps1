@@ -1,4 +1,7 @@
-param ([string]$CDNFeed)
+param (
+  [ValidateSet('sdf', 'prod')][string]$Environment,
+  [string]$CDNFeed
+)
 
 $ErrorActionPreference = 'Stop'
 
@@ -7,6 +10,8 @@ function Fail([string]$message) {
   exit 1
 }
 
+if (-not $Environment) { Fail 'A CDN verification environment is required.' }
+$Environment = $Environment.ToLowerInvariant()
 if (-not $CDNFeed -or -not (Test-Path -LiteralPath $CDNFeed -PathType Container)) {
   Fail 'The selected CI build has no CDNFeed artifact.'
 }
@@ -15,10 +20,12 @@ if ((Get-Item -LiteralPath $CDNFeed).Attributes -band [IO.FileAttributes]::Repar
 }
 $versions = @(Get-ChildItem -LiteralPath $CDNFeed -Force | Where-Object Name -ne '_manifest')
 $number = '(?:0|[1-9][0-9]*)'
+$pattern = if ($Environment -eq 'sdf') { "^$number\.$number\.$number-beta\.$number$" } else { "^$number\.$number\.$number$" }
 if ($versions.Count -ne 1 -or -not $versions[0].PSIsContainer -or
     ($versions[0].Attributes -band [IO.FileAttributes]::ReparsePoint) -or
-    $versions[0].Name -cnotmatch "^$number\.$number\.$number-beta\.$number$") {
-  Fail 'CDNFeed must contain exactly one canonical SDF beta version.'
+    $versions[0].Name -cnotmatch $pattern) {
+  $kind = if ($Environment -eq 'sdf') { 'SDF beta' } else { 'production stable' }
+  Fail "CDNFeed must contain exactly one canonical $kind version."
 }
 $bundle = Join-Path $versions[0].FullName 'js\MicrosoftTeams.min.js'
 $check = Join-Path $PSScriptRoot '..\..\..\.github\skills\release-teamsjs\check-release.js'
@@ -31,7 +38,7 @@ foreach ($file in @((Split-Path -Parent $bundle), $bundle)) {
     Fail 'The CDN bundle must come from regular artifact files, not links.'
   }
 }
-node $check cdn --version $versions[0].Name --environment sdf --file $bundle
+node $check cdn --version $versions[0].Name --environment $Environment --file $bundle
 if ($LASTEXITCODE -ne 0) {
-  Fail 'SDF CDN content is missing, different, or unverifiable. npm publication is blocked; inspect the EV2 rollout.'
+  Fail "$Environment CDN content is missing, different, or unverifiable. npm publication is blocked; inspect the EV2 rollout."
 }
