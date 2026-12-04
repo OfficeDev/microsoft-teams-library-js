@@ -321,8 +321,8 @@ Then:
   ask the owning-team approvers on that line by name in the owning team's chat, with the ID and run link; a direct
   ask was approved within a minute, while channel-only asks have waited hours. Someone other than the releaser
   approves it.
-- Watch the jobs. After approval, the Lockbox stage's job runs artifact download, deployment preparation and the 1CDN
-  upload. Then the "Publish to npm" stage, which waits for the Lockbox stage to succeed, runs `npm pack`, the ESRP npm
+- Watch the jobs. After approval, the Lockbox stage runs the EV2 upload from the selected build's `_expressv2` artifact.
+  Then the "Publish to npm" stage verifies the production CDN bytes before running `npm pack`, the ESRP npm
   publish and "View Published Package URLs". Release branches cut before this layout run all of these in the Lockbox
   job, with the npm publish before the 1CDN upload.
 - Judge the run by these tasks, **not** the run status: "Push teams-js to M365 1CDN (Prod)" and "Publish to npm (tag
@@ -456,7 +456,7 @@ never skipped.
 
 1. Pre-flight as in step 1. Apply the skip rule; in a Prod week there is no beta.
 2. Pick the latest successful non-PR CI build of `main`; all jobs, including `OneCDN_EV2_Package`, must succeed.
-   The build must contain `SdfEv2Inputs` and `_expressv2/SDF/UploadAssets`, as well as `CDNFeed`, `NPMFeed` and
+   The build must contain `CdnEv2Inputs` and `_expressv2/SDF/UploadAssets`, as well as `CDNFeed`, `NPMFeed` and
    `scripts`. An older build cannot run the migrated SDF pipeline. Its `CDNFeed` folder name is
    the beta version. Checking it before queuing, or for a scheduled run before its Lockbox request is approved, is what
    stops an unexpected version from being published.
@@ -480,14 +480,20 @@ never skipped.
 
 No release branch, PR, GitHub release or announcement for a beta unless the internal runbook asks for one.
 
-### SDF EV2 setup and cutover
+### SDK EV2 setup and cutover
 
-The Lockbox stage uploads with `m365-ev2-classic`, using the service's user-assigned managed identity, rather than
-extracting deployment credentials into a custom job. The npm stage remains an ordinary non-production release job.
-Before npm publication, `verify-sdf-cdn.ps1` compares the live SDF bundle with the selected build's `CDNFeed` bundle.
+The SDF and Prod Lockbox stages upload with `m365-ev2-classic`, using the service's user-assigned managed identity,
+rather than extracting deployment credentials into a custom job. Their npm stages remain separate ordinary release
+jobs, with their existing production classifications and retention behavior.
+Before npm publication, `verify-cdn.ps1` compares the corresponding live CDN bundle with the selected build's
+`CDNFeed` bundle. Prod still runs its pinned-build validation before requesting Lockbox approval.
 A successful EV2 task alone is not proof of an upload: the upload runtime can warn and skip a missing container.
 
-The official `main` build packages the pinned upload runtime and its production dependencies in
+The official `main` build prepares SDF beta assets; `release/*` builds prepare stable Prod assets. PR builds do not
+run this packaging job. The target is selected from the source branch, not a queue-time parameter, and the packager
+rejects beta payloads for Prod and stable payloads for SDF. Both use `package-cdn-ev2.ps1` from the tracked
+`CdnEv2Inputs` artifact and publish `_expressv2/<SDF|Prod>/UploadAssets`.
+The build packages the pinned upload runtime and its production dependencies in
 `upload-assets-tool.zip`, and the compiled CDN files separately in `assets.zip`. The latter has a `payload/` wrapper:
 the pinned runtime unwraps one directory, leaving `<beta>/js/...` intact. The uploaded files retain their versioned
 paths and `--overwrite=false`. Runtime dependencies are restored with npm's nested install strategy to preserve the
@@ -507,20 +513,26 @@ merging the cutover. Their values and ownership belong in the internal runbook, 
 | `sdfEv2SubnetResourceId` | Build | ACI-delegated subnet with a NAT gateway, in that subscription and deployment region |
 | `sdfEv2Location` | Build | Azure location matching the subnet |
 | `sdfEv2NpmRegistry` | Build | Approved partner Azure Artifacts registry with access to the pinned upload runtime and dependencies |
+| `prodEv2DeploymentSubscriptionId` | Build and Prod release | Service-owned production EV2 deployment subscription |
+| `prodEv2ServiceGroup` | Build and Prod release | Registered production EV2 service group, matching the Lockbox scope |
+| `prodEv2ManagedIdentityResourceId` | Build | Full resource ID of the existing production upload UAMI |
+| `prodEv2SubnetResourceId` | Build | Production ACI-delegated subnet with NAT in that subscription and region |
+| `prodEv2Location` | Build | Azure location matching the production subnet |
+| `prodEv2NpmRegistry` | Build | Approved partner feed readable by the official release-branch build |
 
 The build's identity needs package-read access through the approved feed path; developer access alone is not
 sufficient. The current authentication step has no cross-organization service connection. A direct
 cross-organization registry requires separately approved connection wiring before cutover.
 
 Confirm the service's EV2 registration, deployment-principal permission to create ACI and attach the UAMI, and UAMI
-write permission on the existing SDF CDN container. Do not create replacement containers or identities just to
+write permission on the existing CDN container for the selected environment. Do not create replacement containers or identities just to
 complete the YAML. Missing configuration, a mismatched subscription, an incomplete runtime or an oversized shell ZIP
 fails packaging; there is no fallback to custom credentials.
 
-PR builds do not run the internal packaging job. Before accepting the migration, obtain a fresh official `main`
-build, inspect the complete generated service root and both ZIPs, and run a separately approved SDF rollout that
-actually publishes. Verify the EV2 execution and CDN content, then verify npm as above. Apply the migration to every
-branch used to queue SDF and use newly built artifacts. Resolve the security work item only after successful rollout
+Before accepting each migration, obtain a fresh official build of the appropriate branch, inspect its complete
+service root and both ZIPs, and run a separately approved rollout that actually publishes. Verify the EV2 execution
+and CDN content, then verify npm as above. Apply the migration to every branch used to queue that release and use
+newly built artifacts. Resolve each security work item only after its own successful rollout
 and compliance evidence; neither a merged PR nor a successful scheduled run that skipped publication is sufficient.
 
 ## DDL (valid domains)
