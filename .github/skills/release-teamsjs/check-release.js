@@ -9,6 +9,8 @@
  *                                                  --version, check-version and that release/<v> does not exist
  *   carriers      --version <v>                    the checkout's version carriers agree on <v> and one SRI hash
  *   artifact      --version <v> --file <path>      a downloaded CI build's MicrosoftTeams.min.js matches that SRI
+ *   cdn           --version <v> --environment prod|sdf --file <path>
+ *                                                  the CDN bundle matches a local artifact, without checking npm
  *   published     --version <v> [--environment prod|sdf] [--dist-tag <tag>] [--expected-sri <sri>] [--registry <url>]
  *                                                  the CDN bytes and the npm registry show the release
  *   domains                                        the live Prod valid-domains list equals this checkout's source
@@ -238,7 +240,7 @@ async function fetchOrUnreachable(fetchImpl, url, label) {
     const reason =
       error && error.name === 'TimeoutError'
         ? `timed out after ${FETCH_TIMEOUT_MS / 1000} s`
-        : error?.message ?? String(error);
+        : (error?.message ?? String(error));
     return {
       unreachable: result(
         Outcome.unreachable,
@@ -255,7 +257,7 @@ async function readBody(response, read, label, url) {
     const reason =
       error && error.name === 'TimeoutError'
         ? `timed out after ${FETCH_TIMEOUT_MS / 1000} s`
-        : error?.message ?? String(error);
+        : (error?.message ?? String(error));
     return {
       unreachable: result(
         Outcome.unreachable,
@@ -869,6 +871,8 @@ const SDF_SKIP_SCRIPT = 'sdf-beta-schedule.js';
 const SDF_SKIP_STAGE = 'Check_Skip';
 const SDF_SKIP_JOB = 'Check';
 const SDF_SKIP_STEP = 'Decide';
+const SDF_CDN_VERIFICATION_SCRIPT =
+  '$(Pipeline.Workspace)/SdfEv2Inputs/tools/releases/powershell-commands/verify-sdf-cdn.ps1';
 // The options the pipeline passes to the skip script. Its --now option is for local testing only.
 const SDF_SKIP_OPTIONS = new Set([
   '--reason',
@@ -1135,6 +1139,36 @@ function itemProperty(text, kind, name, key) {
 
 function stageProperty(text, stage, key) {
   return itemProperty(text, 'stage', stage, key);
+}
+
+// Reads only the two-space block mappings used by the release YAML; duplicates and flow mappings are not accepted.
+function mappingEntry(text, indent, ...keys) {
+  let lines = withoutBlockScalars(text.split(/\r?\n/).map(stripYamlComment));
+  let entry;
+  for (const key of keys) {
+    const matches = [];
+    for (let index = 0; index < lines.length; index++) {
+      const property = /^([ \t]*)(['"]?)([\w.]+)\2[ \t]*:[ \t]*(.*)$/.exec(lines[index]);
+      if (property && property[1].length === indent && property[3] === key) {
+        matches.push({ index, value: yamlScalar(property[4]) });
+      }
+    }
+    if (matches.length !== 1) {
+      return undefined;
+    }
+    const match = matches[0];
+    let end = match.index + 1;
+    while (
+      end < lines.length &&
+      (lines[end].trim() === '' || lines[end].length - lines[end].trimStart().length > indent)
+    ) {
+      end++;
+    }
+    entry = { value: match.value, body: lines.slice(match.index + 1, end).join('\n') };
+    lines = entry.value === '' ? entry.body.split('\n') : [];
+    indent += 2;
+  }
+  return entry;
 }
 
 // The inline script of a PowerShell@2 task written in the one shape the check supports, or undefined. The task's own
@@ -1430,6 +1464,83 @@ function checkAssetRetention(file, tasks) {
   );
 }
 
+function checkSdfEv2(file, text) {
+  const stage = stageText(text, PROD_LOCKBOX_STAGE);
+  const stageIndent = /^([ \t]*-[ \t]*)stage:/.exec(stage)?.[1].length;
+  const job = itemText(stage, 'job', 'Agent_job');
+  const jobIndent = /^([ \t]*-[ \t]*)job:/.exec(job)?.[1].length;
+  const context = (key) => mappingEntry(job, jobIndent, 'templateContext', key);
+  const inputs = context('inputs');
+  const artifact = itemText(inputs?.body || '', 'input', 'pipelineArtifact');
+  const hasCustomWorkflow = withoutBlockScalars(text.split(/\r?\n/).map(stripYamlComment)).some((line) => {
+    const property = /^[ \t]*(['"]?)workflow\1[ \t]*:[ \t]*(.*)$/.exec(line);
+    return property && yamlScalar(property[2]) === 'm365-custom';
+  });
+  const ev2Ok =
+    !hasCustomWorkflow &&
+    context('type')?.value === 'releaseJob' &&
+    context('workflow')?.value === 'm365-ev2-classic' &&
+    itemProperty(artifact, 'input', 'pipelineArtifact', 'pipeline') === 'microsoft-teams-library-js-pipeline' &&
+    itemProperty(artifact, 'input', 'pipelineArtifact', 'artifactName') === '_expressv2' &&
+    mappingEntry(job, jobIndent, 'templateContext', 'ev2', 'serviceRootPath')?.value === 'SDF/UploadAssets' &&
+    mappingEntry(job, jobIndent, 'templateContext', 'ev2', 'rolloutSpecPath')?.value === 'RolloutSpec.json' &&
+    itemProperty(job, 'job', 'Agent_job', 'steps') === undefined &&
+    !pipelineTasks(text).some((task) => ['prepare-deployment', 'M365CdnAssetsUpload'].includes(task.name));
+  const approval = (key) => mappingEntry(stage, stageIndent, 'templateContext', 'approval', key);
+  const subscriptions = mappingEntry(stage, stageIndent, 'templateContext', 'approval', 'scope', 'subscriptionIds');
+  const subscriptionList = (subscriptions?.body || '')
+    .split('\n')
+    .filter((line) => line.trim())
+    .map((line) => yamlScalar(line.trim().replace(/^-[ \t]+/, '')));
+  const approvalOk =
+    mappingEntry(stage, stageIndent, 'templateContext', 'isProduction')?.value === 'false' &&
+    approval('workflow')?.value === 'lockbox' &&
+    mappingEntry(stage, stageIndent, 'templateContext', 'approval', 'scope', 'serviceGroupName')?.value ===
+      '$(sdfEv2ServiceGroup)' &&
+    subscriptions?.value === '' &&
+    subscriptionList.length === 1 &&
+    subscriptionList[0] === '$(sdfEv2DeploymentSubscriptionId)';
+  const npmStage = stageText(text, 'Npm_Publish');
+  const npmJob = itemText(npmStage, 'job', 'Npm_publish');
+  const tasks = pipelineTasks(npmJob).filter((task) => task.enabled);
+  const verify = tasks.findIndex(
+    (task) =>
+      task.name === 'PowerShell' &&
+      task.version === 2 &&
+      task.filePath === SDF_CDN_VERIFICATION_SCRIPT &&
+      task.targetTypes.every((type) => /^filePath$/i.test(type)) &&
+      (task.condition === '' || normalizeExpression(task.condition) === 'succeeded()') &&
+      (task.continueOnError === '' || /^false$/i.test(task.continueOnError)),
+  );
+  const publishes = tasks.flatMap((task, index) => (task.name === 'EsrpRelease' ? [index] : []));
+  const verificationOk =
+    verify >= 0 &&
+    publishes.length > 0 &&
+    publishes.every(
+      (index) =>
+        index > verify &&
+        (tasks[index].condition === '' || normalizeExpression(tasks[index].condition) === 'succeeded()'),
+    ) &&
+    runsOnlyAfterSuccess(stageProperty(text, 'Npm_Publish', 'condition')) &&
+    runsOnlyAfterSuccess(itemProperty(npmJob, 'job', 'Npm_publish', 'condition')) &&
+    [undefined, 'false'].includes(itemProperty(npmJob, 'job', 'Npm_publish', 'continueOnError')) &&
+    (stageDependsOn(text, 'Npm_Publish') || []).includes(PROD_LOCKBOX_STAGE);
+  return [
+    result(
+      ev2Ok ? Outcome.pass : Outcome.fail,
+      `${file} SDF EV2 job must consume _expressv2/SDF/UploadAssets without legacy custom deployment tasks`,
+    ),
+    result(
+      approvalOk ? Outcome.pass : Outcome.fail,
+      `${file} SDF EV2 approval must retain Lockbox and use the service-owned deployment scope`,
+    ),
+    result(
+      verificationOk ? Outcome.pass : Outcome.fail,
+      `${file} SDF CDN verification must succeed before npm publication`,
+    ),
+  ];
+}
+
 function checkPipelineConfig({ repoRoot, readFile }) {
   const results = [];
   for (const { file, npmTag, productState } of PIPELINE_FILES) {
@@ -1439,6 +1550,7 @@ function checkPipelineConfig({ repoRoot, readFile }) {
       results.push(...checkProdValidation(file, text));
     } else if (file === PIPELINE_FILES[1].file) {
       results.push(...checkSdfSkipGate(file, text));
+      results.push(...checkSdfEv2(file, text));
       results.push(checkAssetRetention(file, tasks));
     }
     const publish = tasks.filter((task) => task.name === 'EsrpRelease');
@@ -2261,6 +2373,20 @@ const commands = {
         ...deps,
       }),
   },
+  cdn: {
+    flags: ['version', 'environment', 'file'],
+    summary: 'the CDN bundle matches the selected local artifact, without requiring npm publication',
+    run: async (options, { readFile, fetchImpl }) => {
+      const version = requireVersion(options);
+      const environment = requireEnvironment(options);
+      const file = requireFile(options, 'cdn', 'path to the selected CI build bundle');
+      const bytes = readFile(file);
+      if (bytes.length === 0) {
+        return [result(Outcome.fail, `CDN verification input ${file} is empty`)];
+      }
+      return [await checkCdnScript({ version, environment, expectedSri: computeSri(bytes), fetchImpl })];
+    },
+  },
   published: {
     flags: ['version', 'environment', 'dist-tag', 'expected-sri', 'registry'],
     optional: ['environment', 'dist-tag', 'expected-sri', 'registry'],
@@ -2320,7 +2446,7 @@ const commands = {
     flags: [],
     checkout: true,
     summary:
-      "the checkout's release YAML: Prod validation stage before Lockbox, Prod tag latest, SDF skip gate before Lockbox, SDF tag beta, SDF and security.yml AssetRetention@6 or later",
+      "the checkout's release YAML: Prod validation before Lockbox and tag latest; SDF skip gate, EV2, CDN verification before npm and tag beta; SDF and security.yml AssetRetention@6 or later",
     run: async (options, { repoRoot, readFile }) => checkPipelineConfig({ repoRoot, readFile }),
   },
   'consumed-changes': {
