@@ -90,36 +90,22 @@ extends:
           approval:
             workflow: lockbox
             scope:
-              serviceGroupName: Platform
+              serviceGroupName: $(sdfEv2ServiceGroup)
               subscriptionIds:
-                - $(subscriptionId)
+                - $(sdfEv2DeploymentSubscriptionId)
         jobs:
-          # Still on the deprecated m365-custom workflow because the 1CDN upload uses Lockbox credentials; it moves to an
-          # Ev2 shell extension once that infrastructure exists. The npm publish runs in Npm_Publish.
           - job: Agent_job
+            displayName: Upload SDF CDN assets through EV2
             templateContext:
               type: releaseJob
-              workflow: m365-custom
+              workflow: m365-ev2-classic
               inputs:
                 - input: pipelineArtifact
                   pipeline: microsoft-teams-library-js-pipeline
-                  artifactName: CDNFeed
-                  targetPath: $(System.DefaultWorkingDirectory)/microsoft-teams-library-js-pipeline/CDNFeed
-            steps:
-              - task: prepare-deployment@1
-                displayName: Prepare deployment
-                inputs:
-                  taskType: credentialFetchTaskAzureRM
-                  armserviceconnection: $(serviceConnectionId)
-                  subscriptionid: $(subscriptionId)
-              - task: M365CdnAssetsUpload@3
-                displayName: Push teams-js to M365 1CDN (SDF)
-                inputs:
-                  SourcePath: $(System.DefaultWorkingDirectory)/microsoft-teams-library-js-pipeline/CDNFeed/*
-                  ConnectedServiceNameARM: $(serviceConnectionId)
-                  Environment: PublicCloudSDF
-                  ContainerName: teams-js
-                  AdditionalArgumentsForBlobCopy: --overwrite=false --log-level=INFO --recursive
+                  artifactName: _expressv2
+              ev2:
+                serviceRootPath: SDF/UploadAssets
+                rolloutSpecPath: RolloutSpec.json
       # The ESRP npm publish needs no Lockbox credentials, so it runs as a plain release job on the pipeline's pool
       # instead of the deprecated m365-custom workflow. Depending on the Lockbox stage keeps npm behind that approval,
       # and a scheduled run that skips the Lockbox stage skips this one too.
@@ -146,6 +132,10 @@ extends:
                   pipeline: microsoft-teams-library-js-pipeline
                   artifactName: scripts
                   targetPath: $(System.DefaultWorkingDirectory)/microsoft-teams-library-js-pipeline/scripts
+                - input: pipelineArtifact
+                  pipeline: microsoft-teams-library-js-pipeline
+                  artifactName: SdfEv2Inputs
+                  targetPath: $(Pipeline.Workspace)/SdfEv2Inputs
             steps:
               # Non-production release jobs don't get the template-injected ARROW step, so SDF runs it explicitly.
               - task: AssetRetention@6
@@ -156,6 +146,14 @@ extends:
                 displayName: Use Node 18.x
                 inputs:
                   versionSpec: 18.x
+              - task: PowerShell@2
+                displayName: Verify SDF CDN content before npm publication
+                retryCountOnTaskFailure: 2
+                inputs:
+                  targetType: filePath
+                  filePath: '$(Pipeline.Workspace)/SdfEv2Inputs/tools/releases/powershell-commands/verify-sdf-cdn.ps1'
+                  arguments: -CDNFeed "$(System.DefaultWorkingDirectory)/microsoft-teams-library-js-pipeline/CDNFeed"
+                  pwsh: true
               - task: Npm@1
                 displayName: Build NPM package for release
                 inputs:

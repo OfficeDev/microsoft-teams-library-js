@@ -163,6 +163,25 @@ Each entry gives the symptom you see, the cause, and the fix. Recovery steps tha
   before approval. A scheduled run's Lockbox request is raised for the identity Azure DevOps resolves as its
   requester, not a person who queued it; if that fails as not eligible, see the entry above.
 
+### The SDF build fails in EV2 configuration or packaging
+
+- **Cause:** required protected deployment settings are absent or inconsistent, the approved package feed cannot
+  restore the pinned upload runtime, the runtime/dependency archives are incomplete, or the shell ZIP exceeds the
+  supported size. A pre-migration CI build also lacks `_expressv2` and `SdfEv2Inputs`.
+- **Fix:** follow SKILL.md's SDF EV2 setup and cutover section and the internal runbook. Confirm the service-owned
+  deployment subscription, existing UAMI, delegated subnet/NAT, EV2 registration, and approved feed access. Do not
+  substitute the CDN storage subscription, enable `continueOnError`, remove the size/dependency checks, or restore
+  custom credential extraction. Select a fresh successful official `main` build after the fix.
+
+### EV2 succeeds but SDF stops before publishing to npm
+
+- **Cause:** a missing 1CDN container can be reported by the runtime as a warning/skip, or the expected CDN bytes are
+  absent, different, or temporarily unreachable. The explicit CDN verification blocks npm in all those cases.
+- **Fix:** inspect the EV2 rollout's upload results and actual CDN content. Check the existing container and UAMI
+  grants through the internal process; do not assume a green rollout proves that every upload happened. Once the
+  selected build's bundle is verified at the SDF CDN, retry only the failed npm stage with approval, then perform the
+  normal end-to-end publication checks. Do not disable the verification step.
+
 ## Branches and versions
 
 ### Stale release branch
@@ -219,8 +238,9 @@ Each entry gives the symptom you see, the cause, and the fix. Recovery steps tha
 
 - **Symptom:** the Lockbox stage's 1CDN upload is green, and the "Publish to npm" stage is red or skipped. Release
   branches with the separate "Publish to npm" stage upload to the CDN first.
-- **Why not re-run the whole run:** the CDN upload never overwrites, so a full re-run fails at the CDN task before it
-  reaches npm.
+- **Why not re-run the whole run:** the CDN upload never overwrites. Legacy uploads can fail before reaching npm;
+  the migrated SDF EV2 runtime can skip existing blobs, but their contents must still match the selected build.
+  Repeating deployment is unnecessary when only the npm stage needs recovery.
 - **Fix:** check what reached npm and the CDN first (Prod step 9, or SDF step 5). If npm does not have the version,
   re-run only the failed "Publish to npm" stage of the same run, with approval; it depends only on the Lockbox stage,
   which already succeeded.

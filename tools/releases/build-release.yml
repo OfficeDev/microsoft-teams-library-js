@@ -92,3 +92,68 @@ extends:
                   displayName: 'Publish Powershell Scripts to Build Artifacts'
                   targetPath: '$(Build.ArtifactStagingDirectory)\scripts'
                   artifactName: 'scripts'
+
+                - output: pipelineArtifact
+                  displayName: 'Publish SDF EV2 packaging and verification inputs'
+                  condition: and(succeeded(), eq(variables['Build.SourceBranch'], 'refs/heads/main'), ne(variables['Build.Reason'], 'PullRequest'))
+                  targetPath: '$(Build.ArtifactStagingDirectory)\SdfEv2Inputs'
+                  artifactName: 'SdfEv2Inputs'
+
+          - job: OneCDN_EV2_Package
+            displayName: 'Package SDF CDN assets for EV2'
+            dependsOn: Build
+            condition: and(succeeded(), eq(variables['Build.SourceBranch'], 'refs/heads/main'), ne(variables['Build.Reason'], 'PullRequest'))
+            templateContext:
+              outputs:
+                - output: pipelineArtifact
+                  displayName: 'Publish SDF EV2 service root'
+                  condition: succeeded()
+                  targetPath: '$(Build.ArtifactStagingDirectory)\_expressv2'
+                  artifactName: '_expressv2'
+            steps:
+              - checkout: none
+              - download: current
+                artifact: CDNFeed
+              - download: current
+                artifact: SdfEv2Inputs
+              - task: PowerShell@2
+                displayName: 'Prepare SDF EV2 configuration'
+                inputs:
+                  targetType: filePath
+                  filePath: '$(Pipeline.Workspace)/SdfEv2Inputs/tools/releases/powershell-commands/package-sdf-ev2.ps1'
+                  arguments: >-
+                    -Mode Prepare
+                    -CDNFeed "$(Pipeline.Workspace)/CDNFeed"
+                    -ToolDirectory "$(Agent.TempDirectory)/teams-js-sdf-ev2"
+                    -OutputDirectory "$(Build.ArtifactStagingDirectory)/_expressv2"
+                  pwsh: true
+                env:
+                  SDF_EV2_DEPLOYMENT_SUBSCRIPTION_ID: $(sdfEv2DeploymentSubscriptionId)
+                  SDF_EV2_MANAGED_IDENTITY_RESOURCE_ID: $(sdfEv2ManagedIdentityResourceId)
+                  SDF_EV2_SUBNET_RESOURCE_ID: $(sdfEv2SubnetResourceId)
+                  SDF_EV2_SERVICE_GROUP: $(sdfEv2ServiceGroup)
+                  SDF_EV2_LOCATION: $(sdfEv2Location)
+                  SDF_EV2_NPM_REGISTRY: $(sdfEv2NpmRegistry)
+              - task: UseNode@1
+                displayName: 'Use Node 24 for the EV2 upload runtime'
+                inputs:
+                  version: 24.x
+              - task: npmAuthenticate@0
+                inputs:
+                  workingFile: '$(Agent.TempDirectory)/teams-js-sdf-ev2/.npmrc'
+              - task: Npm@1
+                displayName: 'Restore the pinned EV2 upload runtime'
+                inputs:
+                  command: install
+                  workingDir: '$(Agent.TempDirectory)/teams-js-sdf-ev2'
+              - task: PowerShell@2
+                displayName: 'Package SDF EV2 tool and assets separately'
+                inputs:
+                  targetType: filePath
+                  filePath: '$(Pipeline.Workspace)/SdfEv2Inputs/tools/releases/powershell-commands/package-sdf-ev2.ps1'
+                  arguments: >-
+                    -Mode Package
+                    -CDNFeed "$(Pipeline.Workspace)/CDNFeed"
+                    -ToolDirectory "$(Agent.TempDirectory)/teams-js-sdf-ev2"
+                    -OutputDirectory "$(Build.ArtifactStagingDirectory)/_expressv2"
+                  pwsh: true

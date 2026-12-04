@@ -1,0 +1,386 @@
+param (
+  [ValidateSet('Prepare', 'Package')][string]$Mode,
+  [string]$CDNFeed,
+  [string]$ToolDirectory,
+  [string]$OutputDirectory
+)
+
+$ErrorActionPreference = 'Stop'
+Set-StrictMode -Version Latest
+
+function Require-Value([string]$name) {
+  $value = [Environment]::GetEnvironmentVariable($name)
+  if ([string]::IsNullOrWhiteSpace($value) -or $value.Contains('$(') -or $value -match '[\r\n]') {
+    throw "Required configuration $name is missing or unresolved. Configure the official build before packaging SDF."
+  }
+  return $value
+}
+
+function Read-Json([string]$file) {
+  return Get-Content -LiteralPath $file -Raw | ConvertFrom-Json -AsHashtable
+}
+
+function Write-Json([string]$file, $value) {
+  [IO.File]::WriteAllText($file, ($value | ConvertTo-Json -Depth 30) + "`n", [Text.UTF8Encoding]::new($false))
+}
+
+function Get-RegularFiles([string]$root) {
+  $directory = Get-Item -LiteralPath $root
+  if (-not $directory.PSIsContainer -or ($directory.Attributes -band [IO.FileAttributes]::ReparsePoint)) {
+    throw "Expected a regular directory: $root"
+  }
+  $pending = [Collections.Generic.Stack[string]]::new()
+  $pending.Push($directory.FullName)
+  while ($pending.Count -gt 0) {
+    foreach ($item in Get-ChildItem -LiteralPath $pending.Pop() -Force) {
+      if ($item.Attributes -band [IO.FileAttributes]::ReparsePoint) {
+        throw "Links are not accepted in deployment inputs: $($item.FullName)"
+      }
+      if ($item.PSIsContainer) {
+        $pending.Push($item.FullName)
+      } else {
+        $item
+      }
+    }
+  }
+}
+
+function Get-CdnVersion {
+  $root = Get-Item -LiteralPath $CDNFeed
+  if (-not $root.PSIsContainer -or ($root.Attributes -band [IO.FileAttributes]::ReparsePoint)) {
+    throw 'CDNFeed must be a regular artifact directory, not a link.'
+  }
+  $entries = @(Get-ChildItem -LiteralPath $CDNFeed -Force | Where-Object Name -ne '_manifest')
+  if ($entries.Count -ne 1 -or -not $entries[0].PSIsContainer) {
+    throw 'CDNFeed must contain exactly one version directory, apart from _manifest.'
+  }
+  $number = '(?:0|[1-9][0-9]*)'
+  if ($entries[0].Name -cnotmatch "^$number\.$number\.$number-beta\.$number$") {
+    throw 'SDF EV2 packaging requires a canonical beta version from the main CI build.'
+  }
+  $files = @(Get-RegularFiles $entries[0].FullName)
+  $bundle = Join-Path $entries[0].FullName 'js\MicrosoftTeams.min.js'
+  if (-not ($files | Where-Object FullName -CEQ $bundle) -or (Get-Item -LiteralPath $bundle).Length -eq 0) {
+    throw 'CDNFeed is missing its non-empty js\MicrosoftTeams.min.js bundle.'
+  }
+  return $entries[0].Name
+}
+
+function New-EmptyDirectory([string]$directory) {
+  if (Test-Path -LiteralPath $directory) {
+    if (-not (Test-Path -LiteralPath $directory -PathType Container) -or
+        ((Get-Item -LiteralPath $directory).Attributes -band [IO.FileAttributes]::ReparsePoint) -or
+        @(Get-ChildItem -LiteralPath $directory -Force).Count -gt 0) {
+      throw "Refusing to overwrite an existing packaging directory: $directory"
+    }
+  }
+  [IO.Directory]::CreateDirectory($directory) | Out-Null
+}
+
+function Write-Zip([string]$file, [Collections.Generic.SortedDictionary[string,string]]$entries) {
+  $stream = [IO.File]::Open($file, [IO.FileMode]::CreateNew)
+  $zip = [IO.Compression.ZipArchive]::new($stream, [IO.Compression.ZipArchiveMode]::Create)
+  try {
+    foreach ($name in $entries.Keys) {
+      $entry = $zip.CreateEntry($name, [IO.Compression.CompressionLevel]::Optimal)
+      $inputStream = [IO.File]::OpenRead($entries[$name])
+      $outputStream = $entry.Open()
+      try { $inputStream.CopyTo($outputStream) } finally { $outputStream.Dispose(); $inputStream.Dispose() }
+    }
+  } finally {
+    $zip.Dispose()
+    $stream.Dispose()
+  }
+}
+
+function Add-ZipFile($entries, [string]$name, [string]$file) {
+  if ($entries.ContainsKey($name)) {
+    if ((Get-FileHash -LiteralPath $entries[$name] -Algorithm SHA256).Hash -ne
+        (Get-FileHash -LiteralPath $file -Algorithm SHA256).Hash) {
+      throw "Conflicting installed dependency files at $name; cannot safely flatten the runtime."
+    }
+  } else {
+    $entries.Add($name, $file)
+  }
+}
+
+function Assert-ShellPackageSize([long]$length) {
+  if ($length -lt 1 -or $length -ge 200000000) {
+    throw 'The upload-tool ZIP must be non-empty and smaller than the EV2 200 MB shell-package limit.'
+  }
+}
+
+function Assert-ProductionDependencies($files) {
+  $pending = [Collections.Generic.Queue[string]]::new()
+  $seen = [Collections.Generic.HashSet[string]]::new([StringComparer]::Ordinal)
+  $pending.Enqueue('package.json')
+  while ($pending.Count -gt 0) {
+    $manifestPath = $pending.Dequeue()
+    if (-not $seen.Add($manifestPath)) { continue }
+    $package = Read-Json $files[$manifestPath]
+    $dependencies = @{}
+    if ($package.ContainsKey('dependencies')) {
+      foreach ($name in $package.dependencies.Keys) { $dependencies[$name] = $false }
+    }
+    if ($package.ContainsKey('optionalDependencies')) {
+      foreach ($name in $package.optionalDependencies.Keys) { $dependencies[$name] = $true }
+    }
+    if ($package.ContainsKey('peerDependencies')) {
+      foreach ($name in $package.peerDependencies.Keys) {
+        $optional = $package.ContainsKey('peerDependenciesMeta') -and
+          $package.peerDependenciesMeta.ContainsKey($name) -and
+          $package.peerDependenciesMeta[$name].ContainsKey('optional') -and
+          $package.peerDependenciesMeta[$name].optional
+        if (-not $optional -or -not $dependencies.ContainsKey($name)) { $dependencies[$name] = [bool]$optional }
+      }
+    }
+    foreach ($name in $dependencies.Keys) {
+      $directory = if ($manifestPath.Contains('/')) {
+        $manifestPath.Substring(0, $manifestPath.LastIndexOf('/'))
+      } else { '' }
+      $resolved = $null
+      while ($true) {
+        if ($directory -ne 'node_modules' -and -not $directory.EndsWith('/node_modules', [StringComparison]::Ordinal)) {
+          $prefix = if ($directory) { "$directory/" } else { '' }
+          $candidate = "${prefix}node_modules/$name/package.json"
+          if ($files.ContainsKey($candidate)) { $resolved = $candidate; break }
+        }
+        if (-not $directory) { break }
+        $directory = if ($directory.Contains('/')) { $directory.Substring(0, $directory.LastIndexOf('/')) } else { '' }
+      }
+      if ($resolved) {
+        $pending.Enqueue($resolved)
+      } elseif (-not $dependencies[$name]) {
+        throw "The packaged runtime is missing production dependency $name required by $manifestPath."
+      }
+    }
+  }
+}
+
+try {
+  if (-not $Mode -or -not $CDNFeed -or -not $ToolDirectory -or -not $OutputDirectory) {
+    throw 'Mode, CDNFeed, ToolDirectory and OutputDirectory are required.'
+  }
+  if (@($CDNFeed, $ToolDirectory, $OutputDirectory) | Where-Object { $_.Contains('$(') }) {
+    throw 'Packaging paths contain unresolved pipeline variables.'
+  }
+  $CDNFeed = [IO.Path]::GetFullPath($CDNFeed)
+  $ToolDirectory = [IO.Path]::GetFullPath($ToolDirectory)
+  $OutputDirectory = [IO.Path]::GetFullPath($OutputDirectory)
+  $roots = @($CDNFeed, $ToolDirectory, $OutputDirectory)
+  for ($left = 0; $left -lt $roots.Count; $left++) {
+    for ($right = 0; $right -lt $roots.Count; $right++) {
+      if ($left -ne $right -and
+          ($roots[$left].Equals($roots[$right], [StringComparison]::OrdinalIgnoreCase) -or
+           $roots[$left].StartsWith($roots[$right].TrimEnd('\', '/') + [IO.Path]::DirectorySeparatorChar,
+             [StringComparison]::OrdinalIgnoreCase))) {
+        throw 'CDNFeed, ToolDirectory and OutputDirectory must be separate, non-overlapping directories.'
+      }
+    }
+  }
+  $version = Get-CdnVersion
+  $manifestFile = Join-Path $PSScriptRoot '..\ev2\package.json'
+  $manifest = Read-Json $manifestFile
+  $toolVersion = $manifest.dependencies['@1cdn/upload-assets-ev2']
+  if ($manifest.private -isnot [bool] -or -not $manifest.private -or
+      $toolVersion -cnotmatch '^(0|[1-9][0-9]*)\.(0|[1-9][0-9]*)\.(0|[1-9][0-9]*)$') {
+    throw 'The EV2 upload tool must be private and pinned to one exact stable package version.'
+  }
+  $serviceRoot = Join-Path $OutputDirectory 'SDF\UploadAssets'
+
+  if ($Mode -eq 'Prepare') {
+    $subscription = Require-Value 'SDF_EV2_DEPLOYMENT_SUBSCRIPTION_ID'
+    $identity = Require-Value 'SDF_EV2_MANAGED_IDENTITY_RESOURCE_ID'
+    $subnet = Require-Value 'SDF_EV2_SUBNET_RESOURCE_ID'
+    $serviceGroup = Require-Value 'SDF_EV2_SERVICE_GROUP'
+    $location = Require-Value 'SDF_EV2_LOCATION'
+    $registry = Require-Value 'SDF_EV2_NPM_REGISTRY'
+    $buildId = Require-Value 'BUILD_BUILDID'
+    $guid = [guid]::Empty
+    if (-not [guid]::TryParseExact($subscription, 'D', [ref]$guid) -or $guid -eq [guid]::Empty) {
+      throw 'SDF_EV2_DEPLOYMENT_SUBSCRIPTION_ID must be a non-empty subscription GUID.'
+    }
+    $identityMatch = [regex]::Match($identity,
+      '^/subscriptions/([0-9a-fA-F-]{36})/resourceGroups/([\w().-]{1,90})/providers/Microsoft.ManagedIdentity/userAssignedIdentities/([\w-]{1,128})$',
+      [Text.RegularExpressions.RegexOptions]::IgnoreCase)
+    if (-not $identityMatch.Success -or $identityMatch.Groups[1].Value -ne $subscription) {
+      throw 'The UAMI must be a full managed-identity resource ID in the EV2 deployment subscription.'
+    }
+    $subnetMatch = [regex]::Match($subnet,
+      '^/subscriptions/([0-9a-fA-F-]{36})/resourceGroups/[\w().-]{1,90}/providers/Microsoft.Network/virtualNetworks/[\w.-]+/subnets/[\w.-]+$',
+      [Text.RegularExpressions.RegexOptions]::IgnoreCase)
+    if (-not $subnetMatch.Success -or $subnetMatch.Groups[1].Value -ne $subscription) {
+      throw 'The delegated subnet with NAT gateway must be in the EV2 deployment subscription.'
+    }
+    if ($serviceGroup -cnotmatch '^[A-Za-z0-9][A-Za-z0-9_.-]{0,199}$' -or
+        $location -cnotmatch '^[a-z][a-z0-9]+$' -or $buildId -notmatch '^[1-9][0-9]*$') {
+      throw 'The EV2 service group, Azure location or build ID is invalid.'
+    }
+    $registryUri = $null
+    if (-not [uri]::TryCreate($registry, [UriKind]::Absolute, [ref]$registryUri) -or
+        $registryUri.Scheme -ne 'https' -or
+        $registryUri.Port -ne 443 -or $registryUri.UserInfo -or $registryUri.Query -or $registryUri.Fragment -or
+        ($registryUri.Host -ne 'pkgs.dev.azure.com' -and
+         $registryUri.Host -notmatch '^[a-zA-Z0-9-]+\.pkgs\.visualstudio\.com$') -or
+        $registryUri.AbsolutePath -notmatch '/_packaging/[^/]+/npm/registry/$') {
+      throw 'SDF_EV2_NPM_REGISTRY must be an approved HTTPS Azure Artifacts npm registry without credentials.'
+    }
+    New-EmptyDirectory $ToolDirectory
+    New-EmptyDirectory $OutputDirectory
+    [IO.Directory]::CreateDirectory($serviceRoot) | Out-Null
+    Copy-Item -LiteralPath $manifestFile -Destination (Join-Path $ToolDirectory 'package.json')
+    # Keep consumer dependencies beside the tool's bundled versions rather than flattening conflicting versions.
+    $npmConfiguration = @(
+      "registry=$registry"
+      'always-auth=true'
+      'custom-host-suffix=pkgs.visualstudio.com'
+      'ignore-scripts=true'
+      'omit=dev'
+      'install-strategy=nested'
+      'audit=false'
+      'fund=false'
+      'update-notifier=false'
+    ) -join "`n"
+    [IO.File]::WriteAllText((Join-Path $ToolDirectory '.npmrc'),
+      "$npmConfiguration`n",
+      [Text.UTF8Encoding]::new($false))
+
+    Write-Json (Join-Path $serviceRoot 'ServiceModel.json') ([ordered]@{
+      '$schema' = 'https://ev2schema.azure.net/schemas/2020-01-01/serviceModel.json'
+      contentVersion = '0.0.0.1'
+      serviceMetadata = @{ serviceGroup = $serviceGroup; environment = 'dogfood' }
+      serviceResourceGroupDefinitions = @(@{
+        name = 'teams-js-sdf-upload'
+        serviceResourceDefinitions = @(@{
+          name = 'upload-assets-tool'
+          composedOf = @{ extension = @{
+            rolloutParametersPath = 'RolloutParameters.json'
+            shell = @(@{ name = 'uploadAssets'; type = 'shell'; properties = @{
+              imageName = 'adm-mariner-20-l'; imageVersion = 'v11'
+            } })
+          } }
+        })
+      })
+      serviceResourceGroups = @(@{
+        azureResourceGroupName = $identityMatch.Groups[2].Value
+        azureSubscriptionId = $subscription
+        location = $location
+        instanceOf = 'teams-js-sdf-upload'
+        serviceResources = @(@{
+          name = 'deploy-upload-assets'; instanceOf = 'upload-assets-tool'
+          scopeTags = @(@{ name = 'teams-js-sdf-upload' })
+        })
+      })
+    })
+    Write-Json (Join-Path $serviceRoot 'RolloutSpec.json') ([ordered]@{
+      '$schema' = 'https://ev2schema.azure.net/schemas/2020-01-01/rolloutSpecification.json'
+      contentVersion = '1.0.0.0'
+      rolloutMetadata = @{
+        serviceModelPath = 'ServiceModel.json'; scopeBindingsPath = 'ScopeBindings.json'
+        name = 'teams-js-sdf-upload'; rolloutType = 'Major'
+        buildSource = @{ parameters = @{ versionFile = 'version.txt' } }
+      }
+      orchestratedSteps = @(@{
+        name = 'UploadAssets'; targetType = 'serviceResource'; targetName = 'deploy-upload-assets'
+        actions = @('Shell/uploadAssets')
+      })
+    })
+    Write-Json (Join-Path $serviceRoot 'RolloutParameters.json') ([ordered]@{
+      '$schema' = 'https://ev2schema.azure.net/schemas/2020-01-01/rolloutParameters.json'
+      contentVersion = '1.0.0.0'
+      shellExtensions = @(@{
+        name = 'uploadAssets'; type = 'shell'
+        properties = @{ maxExecutionTime = 'PT45M'; useFallbackLocations = $false }
+        package = @{ reference = @{ path = 'upload-assets-tool.zip' } }
+        launch = @{
+          command = @('pwsh', 'scripts/bootstrap.ps1')
+          environmentVariables = @(
+            @{ name = 'USER_ASSIGNED_IDENTITY'; value = '__USER_ASSIGNED_IDENTITY__' }
+            @{ name = 'ENVIRONMENT'; value = 'SDF' }
+            @{ name = 'ASSET_ZIP_ASSETS'; reference = @{ path = 'assets.zip' } }
+            @{ name = 'ADDITIONAL_AZCOPY_ARGS'; value = '--overwrite=false --log-level=INFO --recursive' }
+          )
+          identity = @{ type = 'UserAssigned'; userAssignedIdentities = @('__USER_ASSIGNED_IDENTITY__') }
+          subnetIds = @(@{ id = $subnet })
+        }
+      })
+    })
+    Write-Json (Join-Path $serviceRoot 'ScopeBindings.json') ([ordered]@{
+      '$schema' = 'https://ev2schema.azure.net/schemas/2020-01-01/scopeBindings.json'
+      contentVersion = '0.0.0.1'
+      scopeBindings = @(@{
+        scopeTagName = 'teams-js-sdf-upload'
+        bindings = @(@{ find = '__USER_ASSIGNED_IDENTITY__'; replaceWith = $identity })
+      })
+    })
+    [IO.File]::WriteAllText((Join-Path $serviceRoot 'version.txt'), "1.0.$buildId`n")
+    Write-Host "Prepared SDF EV2 configuration for $version. Restore the pinned tool before packaging."
+    exit 0
+  }
+
+  foreach ($name in @('ServiceModel.json', 'RolloutSpec.json', 'RolloutParameters.json', 'ScopeBindings.json', 'version.txt')) {
+    if (-not (Test-Path -LiteralPath (Join-Path $serviceRoot $name) -PathType Leaf)) {
+      throw "Missing $name. Run Prepare successfully before Package."
+    }
+  }
+  $nodeModules = Join-Path $ToolDirectory 'node_modules'
+  $packageRoot = Join-Path $nodeModules '@1cdn\upload-assets-ev2'
+  $installed = Read-Json (Join-Path $packageRoot 'package.json')
+  if ($installed.name -cne '@1cdn/upload-assets-ev2' -or $installed.version -cne $toolVersion) {
+    throw 'The installed upload runtime does not match the reviewed package pin.'
+  }
+  $toolFiles = [Collections.Generic.SortedDictionary[string,string]]::new([StringComparer]::Ordinal)
+  foreach ($file in Get-RegularFiles $packageRoot) {
+    $relative = [IO.Path]::GetRelativePath($packageRoot, $file.FullName).Replace('\', '/')
+    if ($relative -eq 'upload-config.json' -or $relative.StartsWith('test-assets/', [StringComparison]::Ordinal)) {
+      continue
+    }
+    Add-ZipFile $toolFiles $relative $file.FullName
+  }
+  foreach ($file in Get-RegularFiles $nodeModules) {
+    $relative = [IO.Path]::GetRelativePath($nodeModules, $file.FullName).Replace('\', '/')
+    if ($relative.StartsWith('@1cdn/upload-assets-ev2/', [StringComparison]::Ordinal) -or
+        $relative.StartsWith('.bin/', [StringComparison]::Ordinal) -or $relative -eq '.package-lock.json') {
+      continue
+    }
+    Add-ZipFile $toolFiles "node_modules/$relative" $file.FullName
+  }
+  foreach ($name in @('package.json', 'dist/index.js', 'scripts/bootstrap.ps1', 'scripts/run-upload-jobs.js')) {
+    if (-not $toolFiles.ContainsKey($name) -or (Get-Item -LiteralPath $toolFiles[$name]).Length -eq 0) {
+      throw "The installed upload runtime is missing $name."
+    }
+  }
+  $bootstrap = Get-Content -LiteralPath $toolFiles['scripts/bootstrap.ps1'] -Raw
+  foreach ($runtime in @(
+    @{ variable = 'NODE_VERSION'; prefix = 'runtime/node-v'; suffix = '-linux-x64.tar.xz' }
+    @{ variable = 'AZCOPY_VERSION'; prefix = 'runtime/azcopy_linux_amd64_'; suffix = '.tar.gz' }
+  )) {
+    $match = [regex]::Match($bootstrap, '(?m)^\$' + $runtime.variable + '\s*=\s*"([0-9]+\.[0-9]+\.[0-9]+)"')
+    $name = $runtime.prefix + $match.Groups[1].Value + $runtime.suffix
+    if (-not $match.Success -or -not $toolFiles.ContainsKey($name) -or
+        (Get-Item -LiteralPath $toolFiles[$name]).Length -eq 0) {
+      throw "The sealed runtime is missing the archive required by $($runtime.variable)."
+    }
+  }
+  Assert-ProductionDependencies $toolFiles
+  $uploadConfig = Join-Path $ToolDirectory 'upload-config.json'
+  Write-Json $uploadConfig @{ jobs = @(@{
+    name = 'upload-teams-js-sdf'; containers = 'teams-js'; sourcePath = '.'; blobPrefix = ''
+  }) }
+  Add-ZipFile $toolFiles 'upload-config.json' $uploadConfig
+  $toolZip = Join-Path $serviceRoot 'upload-assets-tool.zip'
+  Write-Zip $toolZip $toolFiles
+  Assert-ShellPackageSize (Get-Item -LiteralPath $toolZip).Length
+
+  # The pinned 1CDN runner unwraps one top-level directory. This wrapper keeps the version in the uploaded path.
+  $assetFiles = [Collections.Generic.SortedDictionary[string,string]]::new([StringComparer]::Ordinal)
+  foreach ($file in Get-RegularFiles (Join-Path $CDNFeed $version)) {
+    $relative = [IO.Path]::GetRelativePath($CDNFeed, $file.FullName).Replace('\', '/')
+    Add-ZipFile $assetFiles "payload/$relative" $file.FullName
+  }
+  Write-Zip (Join-Path $serviceRoot 'assets.zip') $assetFiles
+  Write-Host "Packaged SDF EV2 service root for $version with $($assetFiles.Count) assets and upload runtime $toolVersion."
+} catch {
+  Write-Host "##vso[task.logissue type=error]$($_.Exception.Message)"
+  exit 1
+}
