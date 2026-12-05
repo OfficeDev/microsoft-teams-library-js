@@ -14,6 +14,7 @@
  *   published     --version <v> [--environment prod|sdf] [--dist-tag <tag>] [--expected-sri <sri>] [--registry <url>]
  *                                                  the CDN bytes and the npm registry show the release
  *   domains                                        the live Prod valid-domains list equals this checkout's source
+ *   domains-artifact --file <path>                 the live Prod valid-domains list equals a downloaded CI artifact
  *   links         --version <v>                    public npm, CDN and GitHub release links for the announcement
  *   sri           --file <path>                    the sha384 SRI of a file, such as an SDF beta CI bundle
  *   github-release --version <v> --expect prerelease|latest
@@ -859,6 +860,7 @@ const PIPELINE_FILES = [
 ];
 // The CI build template runs ARROW outside the release YAMLs, so it is checked on its own.
 const SECURITY_TEMPLATE_FILE = 'tools/yaml-templates/security.yml';
+const DDL_PIPELINE_FILE = 'tools/releases/ddl-release.yml';
 const MINIMUM_ASSET_RETENTION_VERSION = 6;
 // The Prod validation stage runs this script, and the Lockbox stage must wait for it.
 const PROD_VALIDATION_SCRIPT = 'tools/releases/powershell-commands/validate-prod-build.ps1';
@@ -1465,9 +1467,8 @@ function checkAssetRetention(file, tasks) {
   );
 }
 
-function checkCdnEv2(file, text, environment) {
+function checkEv2Deployment(file, text, environment, artifactName, serviceRootPath) {
   const cloudDirectory = environment === 'sdf' ? 'SDF' : 'Prod';
-  const npmStageName = environment === 'sdf' ? 'Npm_Publish' : 'Prod_Npm_Publish';
   const stage = stageText(text, PROD_LOCKBOX_STAGE);
   const stageIndent = /^([ \t]*-[ \t]*)stage:/.exec(stage)?.[1].length;
   const job = itemText(stage, 'job', 'Agent_job');
@@ -1484,9 +1485,8 @@ function checkCdnEv2(file, text, environment) {
     context('type')?.value === 'releaseJob' &&
     context('workflow')?.value === 'm365-ev2-classic' &&
     itemProperty(artifact, 'input', 'pipelineArtifact', 'pipeline') === 'microsoft-teams-library-js-pipeline' &&
-    itemProperty(artifact, 'input', 'pipelineArtifact', 'artifactName') === '_expressv2' &&
-    mappingEntry(job, jobIndent, 'templateContext', 'ev2', 'serviceRootPath')?.value ===
-      `${cloudDirectory}/UploadAssets` &&
+    itemProperty(artifact, 'input', 'pipelineArtifact', 'artifactName') === artifactName &&
+    mappingEntry(job, jobIndent, 'templateContext', 'ev2', 'serviceRootPath')?.value === serviceRootPath &&
     mappingEntry(job, jobIndent, 'templateContext', 'ev2', 'rolloutSpecPath')?.value === 'RolloutSpec.json' &&
     itemProperty(job, 'job', 'Agent_job', 'steps') === undefined &&
     !pipelineTasks(text).some((task) => ['prepare-deployment', 'M365CdnAssetsUpload'].includes(task.name));
@@ -1504,6 +1504,21 @@ function checkCdnEv2(file, text, environment) {
     subscriptions?.value === '' &&
     subscriptionList.length === 1 &&
     subscriptionList[0] === `$(${environment}Ev2DeploymentSubscriptionId)`;
+  return [
+    result(
+      ev2Ok ? Outcome.pass : Outcome.fail,
+      `${file} ${cloudDirectory} EV2 job must consume ${artifactName}/${serviceRootPath} without legacy custom deployment tasks`,
+    ),
+    result(
+      approvalOk ? Outcome.pass : Outcome.fail,
+      `${file} ${cloudDirectory} EV2 approval must retain Lockbox and use the service-owned deployment scope`,
+    ),
+  ];
+}
+
+function checkCdnEv2(file, text, environment) {
+  const cloudDirectory = environment === 'sdf' ? 'SDF' : 'Prod';
+  const npmStageName = environment === 'sdf' ? 'Npm_Publish' : 'Prod_Npm_Publish';
   const npmStage = stageText(text, npmStageName);
   const npmJob = itemText(npmStage, 'job', 'Npm_publish');
   const tasks = pipelineTasks(npmJob).filter((task) => task.enabled);
@@ -1534,17 +1549,29 @@ function checkCdnEv2(file, text, environment) {
     [undefined, 'false'].includes(itemProperty(npmJob, 'job', 'Npm_publish', 'continueOnError')) &&
     (stageDependsOn(text, npmStageName) || []).includes(PROD_LOCKBOX_STAGE);
   return [
-    result(
-      ev2Ok ? Outcome.pass : Outcome.fail,
-      `${file} ${cloudDirectory} EV2 job must consume _expressv2/${cloudDirectory}/UploadAssets without legacy custom deployment tasks`,
-    ),
-    result(
-      approvalOk ? Outcome.pass : Outcome.fail,
-      `${file} ${cloudDirectory} EV2 approval must retain Lockbox and use the service-owned deployment scope`,
-    ),
+    ...checkEv2Deployment(file, text, environment, '_expressv2', `${cloudDirectory}/UploadAssets`),
     result(
       verificationOk ? Outcome.pass : Outcome.fail,
       `${file} ${cloudDirectory} CDN verification must succeed before npm publication`,
+    ),
+  ];
+}
+
+function checkDdlEv2(file, text) {
+  const stage = stageText(text, PROD_LOCKBOX_STAGE);
+  const stageCondition = stageProperty(text, PROD_LOCKBOX_STAGE, 'condition');
+  const jobCondition = itemProperty(stage, 'job', 'Agent_job', 'condition');
+  const guarded =
+    normalizeExpression(stageCondition || '') === normalizeExpression(PROD_PUBLISH_CONDITION) &&
+    normalizeExpression(jobCondition || '') === normalizeExpression(PROD_PUBLISH_CONDITION) &&
+    mappingEntry(text, 0, 'extends', 'template')?.value ===
+      'v1/Office.Official.PipelineTemplate.yml@CustomPipelineTemplates' &&
+    !pipelineTasks(text).some((task) => task.name === 'EsrpRelease');
+  return [
+    ...checkEv2Deployment(file, text, 'prod', '_expressv2_ddl', 'Prod/UploadValidDomains'),
+    result(
+      guarded ? Outcome.pass : Outcome.fail,
+      `${file} DDL must preserve governed production retention and successful main/release branch guards without npm publication`,
     ),
   ];
 }
@@ -1579,6 +1606,7 @@ function checkPipelineConfig({ repoRoot, readFile }) {
       ),
     );
   }
+  results.push(...checkDdlEv2(DDL_PIPELINE_FILE, readFile(path.join(repoRoot, DDL_PIPELINE_FILE), 'utf8')));
   const securityText = readFile(path.join(repoRoot, SECURITY_TEMPLATE_FILE), 'utf8');
   results.push(
     checkAssetRetention(
@@ -1857,7 +1885,9 @@ async function checkNpm({ version, distTag, registry, fetchImpl }) {
   return results;
 }
 
-async function checkValidDomains({ repoRoot, fetchImpl, readFile }) {
+async function checkValidDomains({ repoRoot, fetchImpl, readFile, file }) {
+  const sourcePath = file ?? path.join(repoRoot, VALID_DOMAINS_SOURCE);
+  const sourceLabel = file ?? VALID_DOMAINS_SOURCE;
   const url = validDomainsUrl('prod');
   const live = await readJson(fetchImpl, url, 'valid domains');
   if (live.problem) {
@@ -1872,12 +1902,12 @@ async function checkValidDomains({ repoRoot, fetchImpl, readFile }) {
       ),
     ];
   }
-  const source = readLocalJson(readFile, path.join(repoRoot, VALID_DOMAINS_SOURCE), VALID_DOMAINS_SOURCE);
+  const source = readLocalJson(readFile, sourcePath, sourceLabel);
   if (!source || !Array.isArray(source.validOrigins) || !source.validOrigins.every((o) => typeof o === 'string')) {
-    return [result(Outcome.fail, `${VALID_DOMAINS_SOURCE} has no validOrigins list of strings`)];
+    return [result(Outcome.fail, `${sourceLabel} has no validOrigins list of strings`)];
   }
   if (JSON.stringify(live.json) === JSON.stringify(source)) {
-    return [result(Outcome.pass, `valid domains ${url} equals ${VALID_DOMAINS_SOURCE}`)];
+    return [result(Outcome.pass, `valid domains ${url} equals ${sourceLabel}`)];
   }
   const liveOrigins = new Set(origins);
   const sourceOrigins = new Set(source.validOrigins || []);
@@ -1886,7 +1916,7 @@ async function checkValidDomains({ repoRoot, fetchImpl, readFile }) {
   return [
     result(
       Outcome.fail,
-      `valid domains ${url} differs from ${VALID_DOMAINS_SOURCE}; missing live: [${missingLive.join(', ')}], ` +
+      `valid domains ${url} differs from ${sourceLabel}; missing live: [${missingLive.join(', ')}], ` +
         `only live: [${extraLive.join(', ')}]. After a DDL run this usually means the CDN is serving a cached copy.`,
     ),
   ];
@@ -2427,6 +2457,16 @@ const commands = {
     summary: "the live Prod valid-domains list equals this checkout's source",
     run: async (options, { repoRoot, readFile, fetchImpl }) => checkValidDomains({ repoRoot, fetchImpl, readFile }),
   },
+  'domains-artifact': {
+    flags: ['file'],
+    summary: 'the live Prod valid-domains list equals the selected CI artifact, without a checkout',
+    run: async (options, { readFile, fetchImpl }) =>
+      checkValidDomains({
+        file: requireFile(options, 'domains-artifact', 'path to the selected CI build validDomains.json'),
+        readFile,
+        fetchImpl,
+      }),
+  },
   'github-release': {
     flags: ['version', 'expect'],
     summary: 'the GitHub release state (prerelease|latest), and tag v<v> carries the bump at the release branch head',
@@ -2455,7 +2495,7 @@ const commands = {
     flags: [],
     checkout: true,
     summary:
-      "the checkout's release YAML: Prod validation and tag latest; SDF skip gate and tag beta; both use EV2 with Lockbox and CDN verification before npm; SDF and security.yml AssetRetention@6 or later",
+      "the checkout's release YAML: Prod validation and tag latest; SDF skip gate and tag beta; both use EV2 with Lockbox and CDN verification before npm; DDL uses governed production EV2 without npm; SDF and security.yml AssetRetention@6 or later",
     run: async (options, { repoRoot, readFile }) => checkPipelineConfig({ repoRoot, readFile }),
   },
   'consumed-changes': {

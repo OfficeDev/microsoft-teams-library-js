@@ -1,6 +1,6 @@
 param (
   [ValidateSet('Prepare', 'Package')][string]$Mode,
-  [ValidateSet('SDF', 'Prod')][string]$Target,
+  [ValidateSet('SDF', 'Prod', 'DDL')][string]$Target,
   [string]$AssetsDirectory,
   [string]$ToolDirectory,
   [string]$OutputDirectory
@@ -46,14 +46,29 @@ function Get-RegularFiles([string]$root) {
   }
 }
 
-function Get-CdnVersion {
+function Get-PayloadInfo {
   $root = Get-Item -LiteralPath $AssetsDirectory
   if (-not $root.PSIsContainer -or ($root.Attributes -band [IO.FileAttributes]::ReparsePoint)) {
     throw 'CDNFeed must be a regular artifact directory, not a link.'
   }
   $entries = @(Get-ChildItem -LiteralPath $AssetsDirectory -Force | Where-Object Name -ne '_manifest')
   if ($entries.Count -ne 1 -or -not $entries[0].PSIsContainer) {
-    throw 'CDNFeed must contain exactly one version directory, apart from _manifest.'
+    throw 'The CDN artifact must contain exactly one payload directory, apart from _manifest.'
+  }
+  $files = @(Get-RegularFiles $entries[0].FullName)
+  if ($Target -eq 'DDL') {
+    $domainsFile = Join-Path $AssetsDirectory 'json\validDomains.json'
+    if ($entries[0].Name -cne 'json' -or $files.Count -ne 1 -or
+        $files[0].FullName -cne $domainsFile -or $files[0].Length -eq 0) {
+      throw 'The validDomains artifact must contain only its non-empty json\validDomains.json payload.'
+    }
+    $domains = Read-Json $domainsFile
+    if ($domains -isnot [Collections.IDictionary] -or -not $domains.Contains('validOrigins') -or
+        $domains.validOrigins -isnot [array] -or
+        @($domains.validOrigins | Where-Object { $_ -isnot [string] }).Count -gt 0) {
+      throw 'The validDomains payload must contain a validOrigins array of strings.'
+    }
+    return @{ description = 'valid-domains'; root = $entries[0].FullName; archivePrefix = 'payload/validDomains/' }
   }
   $number = '(?:0|[1-9][0-9]*)'
   $pattern = if ($Target -eq 'SDF') { "^$number\.$number\.$number-beta\.$number$" } else { "^$number\.$number\.$number$" }
@@ -61,12 +76,11 @@ function Get-CdnVersion {
     $kind = if ($Target -eq 'SDF') { 'beta' } else { 'stable' }
     throw "$Target EV2 packaging requires a canonical $kind version from the matching official CI build."
   }
-  $files = @(Get-RegularFiles $entries[0].FullName)
   $bundle = Join-Path $entries[0].FullName 'js\MicrosoftTeams.min.js'
   if (-not ($files | Where-Object FullName -CEQ $bundle) -or (Get-Item -LiteralPath $bundle).Length -eq 0) {
     throw 'CDNFeed is missing its non-empty js\MicrosoftTeams.min.js bundle.'
   }
-  return $entries[0].Name
+  return @{ description = $entries[0].Name; root = $entries[0].FullName; archivePrefix = 'payload/' }
 }
 
 function New-EmptyDirectory([string]$directory) {
@@ -164,7 +178,12 @@ try {
   if (-not $Mode -or -not $Target -or -not $AssetsDirectory -or -not $ToolDirectory -or -not $OutputDirectory) {
     throw 'Mode, Target, AssetsDirectory, ToolDirectory and OutputDirectory are required.'
   }
-  $Target = if ($Target -eq 'SDF') { 'SDF' } else { 'Prod' }
+  $Target = switch ($Target.ToUpperInvariant()) {
+    'SDF' { 'SDF' }
+    'PROD' { 'Prod' }
+    'DDL' { 'DDL' }
+  }
+  $environment = if ($Target -eq 'SDF') { 'SDF' } else { 'Prod' }
   if (@($AssetsDirectory, $ToolDirectory, $OutputDirectory) | Where-Object { $_.Contains('$(') }) {
     throw 'Packaging paths contain unresolved pipeline variables.'
   }
@@ -182,7 +201,7 @@ try {
       }
     }
   }
-  $version = Get-CdnVersion
+  $payload = Get-PayloadInfo
   $manifestFile = Join-Path $PSScriptRoot '..\ev2\package.json'
   $manifest = Read-Json $manifestFile
   $toolVersion = $manifest.dependencies['@1cdn/upload-assets-ev2']
@@ -190,11 +209,13 @@ try {
       $toolVersion -cnotmatch '^(0|[1-9][0-9]*)\.(0|[1-9][0-9]*)\.(0|[1-9][0-9]*)$') {
     throw 'The EV2 upload tool must be private and pinned to one exact stable package version.'
   }
-  $serviceRoot = Join-Path $OutputDirectory "$Target\UploadAssets"
+  $servicePath = if ($Target -eq 'DDL') { 'Prod\UploadValidDomains' } else { "$Target\UploadAssets" }
+  $serviceRoot = Join-Path $OutputDirectory $servicePath
   $deploymentName = "teams-js-$($Target.ToLowerInvariant())-upload"
+  $resourceName = if ($Target -eq 'DDL') { 'deploy-valid-domains' } else { 'deploy-upload-assets' }
 
   if ($Mode -eq 'Prepare') {
-    $prefix = "$($Target.ToUpperInvariant())_EV2"
+    $prefix = "$($environment.ToUpperInvariant())_EV2"
     $subscription = Require-Value "${prefix}_DEPLOYMENT_SUBSCRIPTION_ID"
     $identity = Require-Value "${prefix}_MANAGED_IDENTITY_RESOURCE_ID"
     $subnet = Require-Value "${prefix}_SUBNET_RESOURCE_ID"
@@ -276,7 +297,7 @@ try {
         location = $location
         instanceOf = $deploymentName
         serviceResources = @(@{
-          name = 'deploy-upload-assets'; instanceOf = 'upload-assets-tool'
+          name = $resourceName; instanceOf = 'upload-assets-tool'
           scopeTags = @(@{ name = $deploymentName })
         })
       })
@@ -290,7 +311,7 @@ try {
         buildSource = @{ parameters = @{ versionFile = 'version.txt' } }
       }
       orchestratedSteps = @(@{
-        name = 'UploadAssets'; targetType = 'serviceResource'; targetName = 'deploy-upload-assets'
+        name = 'UploadAssets'; targetType = 'serviceResource'; targetName = $resourceName
         actions = @('Shell/uploadAssets')
       })
     })
@@ -305,9 +326,11 @@ try {
           command = @('pwsh', 'scripts/bootstrap.ps1')
           environmentVariables = @(
             @{ name = 'USER_ASSIGNED_IDENTITY'; value = '__USER_ASSIGNED_IDENTITY__' }
-            @{ name = 'ENVIRONMENT'; value = $Target }
+            @{ name = 'ENVIRONMENT'; value = $environment }
             @{ name = 'ASSET_ZIP_ASSETS'; reference = @{ path = 'assets.zip' } }
-            @{ name = 'ADDITIONAL_AZCOPY_ARGS'; value = '--overwrite=false --log-level=INFO --recursive' }
+            @{ name = 'ADDITIONAL_AZCOPY_ARGS'; value = $(if ($Target -eq 'DDL') {
+              '--log-level=INFO --recursive --overwrite=true'
+            } else { '--overwrite=false --log-level=INFO --recursive' }) }
           )
           identity = @{ type = 'UserAssigned'; userAssignedIdentities = @('__USER_ASSIGNED_IDENTITY__') }
           subnetIds = @(@{ id = $subnet })
@@ -322,8 +345,10 @@ try {
         bindings = @(@{ find = '__USER_ASSIGNED_IDENTITY__'; replaceWith = $identity })
       })
     })
-    [IO.File]::WriteAllText((Join-Path $serviceRoot 'version.txt'), "1.0.$buildId`n")
-    Write-Host "Prepared $Target EV2 configuration for $version. Restore the pinned tool before packaging."
+    # DDL and the SDK can share a CI run and service group without sharing an artifact version.
+    $rolloutVersion = if ($Target -eq 'DDL') { "1.0.$buildId-ddl" } else { "1.0.$buildId" }
+    [IO.File]::WriteAllText((Join-Path $serviceRoot 'version.txt'), "$rolloutVersion`n")
+    Write-Host "Prepared $Target EV2 configuration for $($payload.description). Restore the pinned tool before packaging."
     exit 0
   }
 
@@ -381,14 +406,14 @@ try {
   Write-Zip $toolZip $toolFiles
   Assert-ShellPackageSize (Get-Item -LiteralPath $toolZip).Length
 
-  # The pinned 1CDN runner unwraps one top-level directory. This wrapper keeps the version in the uploaded path.
+  # One runtime unwrap must retain the SDK version or the unversioned validDomains directory.
   $assetFiles = [Collections.Generic.SortedDictionary[string,string]]::new([StringComparer]::Ordinal)
-  foreach ($file in Get-RegularFiles (Join-Path $AssetsDirectory $version)) {
+  foreach ($file in Get-RegularFiles $payload.root) {
     $relative = [IO.Path]::GetRelativePath($AssetsDirectory, $file.FullName).Replace('\', '/')
-    Add-ZipFile $assetFiles "payload/$relative" $file.FullName
+    Add-ZipFile $assetFiles "$($payload.archivePrefix)$relative" $file.FullName
   }
   Write-Zip (Join-Path $serviceRoot 'assets.zip') $assetFiles
-  Write-Host "Packaged $Target EV2 service root for $version with $($assetFiles.Count) assets and upload runtime $toolVersion."
+  Write-Host "Packaged $Target EV2 service root for $($payload.description) with $($assetFiles.Count) assets and upload runtime $toolVersion."
 } catch {
   Write-Host "##vso[task.logissue type=error]$($_.Exception.Message)"
   exit 1

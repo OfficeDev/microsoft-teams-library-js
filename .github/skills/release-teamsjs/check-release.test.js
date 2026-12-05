@@ -321,6 +321,11 @@ const PROD_CDN_VERIFICATION = SDF_CDN_VERIFICATION.replace('Verify SDF', 'Verify
   '-Environment sdf',
   '-Environment prod',
 );
+const DDL_BRANCH_CONDITION =
+  "and(succeeded(), or(eq(variables['Build.SourceBranch'], 'refs/heads/main'), startsWith(variables['Build.SourceBranch'], 'refs/heads/release/')))";
+const DDL_EV2_JOB = PROD_EV2_JOB.replace('artifactName: _expressv2', 'artifactName: _expressv2_ddl')
+  .replace('Prod/UploadAssets', 'Prod/UploadValidDomains')
+  .replace('- job: Agent_job', `- job: Agent_job\n            condition: ${DDL_BRANCH_CONDITION}`);
 function writePipelineConfig(
   root,
   {
@@ -387,6 +392,21 @@ function writePipelineConfig(
       `              - task: AssetRetention@${retention}`,
       SDF_CDN_VERIFICATION,
       publish('beta', 'Beta'),
+    ].join('\n'),
+  );
+  write(
+    'tools/releases/ddl-release.yml',
+    [
+      'extends:',
+      '  template: v1/Office.Official.PipelineTemplate.yml@CustomPipelineTemplates',
+      '  parameters:',
+      '    stages:',
+      '      - stage: Prod_Lockbox_Approval_Deployment',
+      '        dependsOn: []',
+      `        condition: ${DDL_BRANCH_CONDITION}`,
+      PROD_EV2_APPROVAL,
+      '        jobs:',
+      DDL_EV2_JOB,
     ].join('\n'),
   );
   write('tools/yaml-templates/security.yml', ['steps:', `  - task: AssetRetention@${retention}`].join('\n'));
@@ -1004,6 +1024,58 @@ describe('check-release', () => {
     });
   });
 
+  describe('domains-artifact', () => {
+    const writeArtifact = (value = DOMAINS) => {
+      const file = path.join(root, 'downloaded-validDomains.json');
+      fs.writeFileSync(file, JSON.stringify(value));
+      return file;
+    };
+
+    it('verifies a downloaded artifact without a repository checkout', async () => {
+      const file = writeArtifact();
+      const { fetchImpl } = fakeFetch({ [validDomainsUrl('prod')]: response(200, DOMAINS) });
+      assert.equal(await runWith(['domains-artifact', '--file', file], fetchImpl), ExitCode.passed);
+      assert.ok(lines.some((line) => line.includes(file)));
+    });
+
+    it('uses the selected artifact instead of the current checkout', async () => {
+      writeRepo(root);
+      const selected = { validOrigins: ['selected-build.example.com'] };
+      const file = writeArtifact(selected);
+      const { fetchImpl } = fakeFetch({ [validDomainsUrl('prod')]: response(200, selected) });
+      assert.equal(await runWith(['domains-artifact', '--file', file], fetchImpl), ExitCode.passed);
+    });
+
+    it('fails for stale edge content after an upload', async () => {
+      const file = writeArtifact();
+      const { fetchImpl } = fakeFetch({
+        [validDomainsUrl('prod')]: response(200, { validOrigins: ['old.example.com'] }),
+      });
+      assert.equal(await runWith(['domains-artifact', '--file', file], fetchImpl), ExitCode.failed);
+      assert.ok(lines.some((line) => line.includes('cached copy')));
+    });
+
+    it('does not report an unreachable CDN as success', async () => {
+      assert.equal(await runWith(['domains-artifact', '--file', writeArtifact()]), ExitCode.unreachable);
+    });
+
+    it('rejects invalid local artifact content', async () => {
+      const { fetchImpl } = fakeFetch({ [validDomainsUrl('prod')]: response(200, DOMAINS) });
+      assert.equal(
+        await runWith(['domains-artifact', '--file', writeArtifact({ validOrigins: [7] })], fetchImpl),
+        ExitCode.failed,
+      );
+    });
+
+    it('requires a file and never redirects verification to SDF', async () => {
+      assert.equal(await runWith(['domains-artifact']), ExitCode.usage);
+      assert.equal(
+        await runWith(['domains-artifact', '--file', writeArtifact(), '--environment', 'sdf']),
+        ExitCode.usage,
+      );
+    });
+  });
+
   describe('github-release', () => {
     for (const [name, tagName] of [
       ['another release', 'v2.58.0'],
@@ -1294,6 +1366,42 @@ describe('check-release', () => {
   });
 
   describe('pipeline-config', () => {
+    for (const [name, change] of [
+      ['legacy workflow', (text) => text.replace('workflow: m365-ev2-classic', 'workflow: m365-custom')],
+      ['SDK artifact', (text) => text.replace('artifactName: _expressv2_ddl', 'artifactName: _expressv2')],
+      ['SDK service root', (text) => text.replace('Prod/UploadValidDomains', 'Prod/UploadAssets')],
+      ['non-production classification', (text) => text.replace('isProduction: true', 'isProduction: false')],
+      ['wrong approval scope', (text) => text.replace('$(prodEv2ServiceGroup)', 'Platform')],
+      [
+        'wrong deployment subscription',
+        (text) => text.replace('$(prodEv2DeploymentSubscriptionId)', '$(subscriptionId)'),
+      ],
+      ['approval bypass', (text) => text.replace('workflow: lockbox', 'workflow: test')],
+      ['unguarded stage', (text) => text.replace(`condition: ${DDL_BRANCH_CONDITION}`, 'condition: always()')],
+      [
+        'unguarded job',
+        (text) => text.replace(`            condition: ${DDL_BRANCH_CONDITION}`, '            condition: always()'),
+      ],
+      ['legacy credential task', (text) => text + '\n              - task: prepare-deployment@1'],
+      ['npm publication', (text) => text + '\n              - task: EsrpRelease@13'],
+      [
+        'legacy governed template',
+        (text) =>
+          text.replace(
+            'v1/Office.Official.PipelineTemplate.yml@CustomPipelineTemplates',
+            'v2/Microsoft.Official.yml@GovernedTemplates',
+          ),
+      ],
+    ]) {
+      it(`fails when the DDL migration has ${name}`, async () => {
+        writePipelineConfig(root);
+        const file = path.join(root, 'tools/releases/ddl-release.yml');
+        fs.writeFileSync(file, change(fs.readFileSync(file, 'utf8')));
+        assert.equal(await runWith(['pipeline-config']), ExitCode.failed, lines.join('\n'));
+        assert.ok(lines.some((line) => line.startsWith('FAIL tools/releases/ddl-release.yml')));
+      });
+    }
+
     for (const [name, change] of [
       ['legacy workflow', (text) => text.replace('workflow: m365-ev2-classic', 'workflow: m365-custom')],
       ['wrong artifact', (text) => text.replace('artifactName: _expressv2', 'artifactName: CDNFeed')],
