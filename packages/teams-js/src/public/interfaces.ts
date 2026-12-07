@@ -1207,6 +1207,14 @@ export enum DevicePermission {
    * `local-network-access` spelling.
    */
   LocalNetworkAccess = 'localNetworkAccess',
+  /**
+   * Permission to access localhost and loopback destinations.
+   *
+   * @remarks
+   * This is the TeamsJS wire value, not the browser's `loopback-network` Permissions-Policy directive.
+   * This permission is independent of {@link DevicePermission.LocalNetworkAccess}.
+   */
+  LoopbackNetworkAccess = 'loopbackNetworkAccess',
   Media = 'media',
 }
 

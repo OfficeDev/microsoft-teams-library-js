@@ -196,6 +196,8 @@ export const enum ApiName {
   Location_ShowLocation = 'location.showLocation',
   Logs_Receive = 'log.receive',
   Logs_RegisterLogRequestHandler = 'log.request',
+  LoopbackNetworkAccess_HasPermission = 'loopbackNetworkAccess.hasPermission',
+  LoopbackNetworkAccess_RequestPermission = 'loopbackNetworkAccess.requestPermission',
   Mail_ComposeMail = 'mail.composeMail',
   Mail_Handoff_ComposeMail = 'mail.handoff.composeMail',
   Mail_OpenMailItem = 'mail.openMailItem',

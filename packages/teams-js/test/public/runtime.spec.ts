@@ -38,6 +38,22 @@ describe('runtime', () => {
   });
 
   describe('runtime versioning', () => {
+    it.each([1, 2, 3, 4])('preserves independent loopback support from runtime v%s', (apiVersion) => {
+      const permissions = { loopbackNetworkAccess: {} };
+
+      applyRuntimeConfig({ apiVersion, supports: { permissions } });
+
+      expect(isRuntimeInitialized(runtime) && runtime.supports.permissions).toEqual(permissions);
+    });
+
+    it.each([1, 2, 3, 4])('does not infer loopback support from local network support in runtime v%s', (apiVersion) => {
+      const permissions = { localNetworkAccess: {} };
+
+      applyRuntimeConfig({ apiVersion, supports: { permissions } });
+
+      expect(isRuntimeInitialized(runtime) && runtime.supports.permissions?.loopbackNetworkAccess).toBeUndefined();
+    });
+
     it('latestRuntimeVersion should match Runtime interface apiVersion', () => {
       const runtime: Runtime = {
         apiVersion: latestRuntimeApiVersion,

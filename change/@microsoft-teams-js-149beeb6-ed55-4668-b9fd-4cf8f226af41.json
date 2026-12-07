@@ -1,0 +1,7 @@
+{
+  "type": "minor",
+  "comment": "Added the beta `loopbackNetworkAccess` capability to check and request host consent independently of local network permission. The capability is still awaiting host support. To track availability across hosts see https://aka.ms/capmatrix",
+  "packageName": "@microsoft/teams-js",
+  "email": "107075081+Leah-Xia-Microsoft@users.noreply.github.com",
+  "dependentChangeType": "patch"
+}

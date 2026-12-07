@@ -65,6 +65,7 @@ interface IRuntimeV1 extends IBaseRuntime {
     readonly permissions?: {
       readonly clipboardRead?: {};
       readonly localNetworkAccess?: {};
+      readonly loopbackNetworkAccess?: {};
     };
     readonly profile?: {};
     readonly remoteCamera?: {};
@@ -133,6 +134,7 @@ interface IRuntimeV2 extends IBaseRuntime {
     readonly permissions?: {
       readonly clipboardRead?: {};
       readonly localNetworkAccess?: {};
+      readonly loopbackNetworkAccess?: {};
     };
     readonly profile?: {};
     readonly remoteCamera?: {};
@@ -205,6 +207,7 @@ interface IRuntimeV3 extends IBaseRuntime {
     readonly permissions?: {
       readonly clipboardRead?: {};
       readonly localNetworkAccess?: {};
+      readonly loopbackNetworkAccess?: {};
     };
     readonly profile?: {};
     readonly remoteCamera?: {};
@@ -310,6 +313,7 @@ interface IRuntimeV4 extends IBaseRuntime {
     readonly permissions?: {
       readonly clipboardRead?: {};
       readonly localNetworkAccess?: {};
+      readonly loopbackNetworkAccess?: {};
     };
     readonly profile?: {};
     readonly remoteCamera?: {};
