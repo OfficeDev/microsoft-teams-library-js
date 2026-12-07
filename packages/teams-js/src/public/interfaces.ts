@@ -1203,8 +1203,10 @@ export enum DevicePermission {
    * Permission to access devices on the user's local network.
    *
    * @remarks
-   * This is the TeamsJS wire value. The browser Permissions-Policy directive uses the separate
-   * `local-network-access` spelling.
+   * This TeamsJS wire value is not a browser permission or Permissions Policy name. The
+   * {@link https://wicg.github.io/local-network-access/#permissions | Local Network Access proposal}
+   * uses `local-network` for local network devices and a separate `loopback-network` permission
+   * for services on the user's own device. Support varies by host and browser version.
    */
   LocalNetworkAccess = 'localNetworkAccess',
   Media = 'media',
