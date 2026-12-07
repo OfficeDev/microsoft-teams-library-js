@@ -26,6 +26,27 @@ or if you have already built the Teams JavaScript client SDK and would like to b
 
 - Due to Windows loopback security features, you may see a warning from your browser when running the test app saying that your connection is not private. Click Advanced -> Continue to localhost to proceed to the app.
 
+## Network permission verification
+
+Open the **Local Network Access** and **Loopback Network Access** sections together with
+`?groupedMode=LocalNetworkAccessAPIs,LoopbackNetworkAccessAPIs`.
+
+- Check host support separately for each permission. Loopback support requires a host that advertises
+  `runtime.supports.permissions.loopbackNetworkAccess`; general permissions or local-network support is not enough.
+- Check or request each host consent separately. The consent controls return `true` or `false` for that permission only.
+  A local-network grant does not grant loopback access, and neither control falls back to the other permission.
+- On unsupported hosts, the consent controls display the SDK error rather than treating missing support as a grant.
+  Support depends on the host implementation; these beta APIs are not supported by every host.
+- Host consent does not prove browser permission or network reachability. The existing local-network fetch control is
+  a separate, manual browser operation. Its opaque `no-cors` response is not proof that the target is reachable.
+  The loopback section does not send network requests.
+
+No manifest permission or runtime override is added by these sections. Do not simulate host support by changing the
+test app manifest. Run against a host that advertises each capability to verify real host consent behavior.
+
+Run the network permission UI tests with `pnpm --filter teams-test-app run test --runInBand`. These tests use mocked SDK
+responses to verify control routing and displayed results, not browser permissions, real host consent, or connectivity.
+
 ## Contributing
 
 ### API Utility Components

@@ -16,6 +16,7 @@
     "start:bundle": "webpack serve",
     "start:CDN": "webpack serve --config webpack.cdn.config.js",
     "start:local": "webpack serve --config webpack.local.config.js",
+    "test": "jest --config ../../jest.config.common.js --rootDir . --reporters default",
     "validate-test-schema": "pnpm -C ../.. validate-test-schema"
   },
   "dependencies": {

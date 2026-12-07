@@ -25,6 +25,7 @@ import Links from '../components/Links';
 import LocalNetworkAccessAPIs from '../components/LocalNetworkAccessAPIs';
 import LocationAPIs from '../components/LocationAPIs';
 import LogAPIs from '../components/LogsAPIs';
+import LoopbackNetworkAccessAPIs from '../components/LoopbackNetworkAccessAPIs';
 import MailAPIs from '../components/MailAPIs';
 import MarketplaceAPIs from '../components/MarketplaceAPIs';
 import MediaAPIs from '../components/MediaAPIs';
@@ -143,6 +144,7 @@ export const TestApp: React.FC = () => {
       { name: 'LocationAPIs', component: <LocationAPIs /> },
       { name: 'LocalNetworkAccessAPIs', component: <LocalNetworkAccessAPIs /> },
       { name: 'LogAPIs', component: <LogAPIs /> },
+      { name: 'LoopbackNetworkAccessAPIs', component: <LoopbackNetworkAccessAPIs /> },
       { name: 'MailAPIs', component: <MailAPIs /> },
       { name: 'MarketplaceAPIs', component: <MarketplaceAPIs /> },
       { name: 'MediaAPIs', component: <MediaAPIs /> },

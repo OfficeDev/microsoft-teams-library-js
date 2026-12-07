@@ -18,7 +18,6 @@
     "**/build/*",
     "build",
     "node_modules",
-    "**/*.test.*",
     "webpack.config.js",
     "webpack.cdn.config.js",
     "webpack.local.config.js"
