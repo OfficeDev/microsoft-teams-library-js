@@ -1,8 +1,16 @@
 # Change Log - @microsoft/teams-js
 
-<!-- This log was last generated on Wed, 04 Nov 2026 19:13:09 GMT and should not be manually modified. -->
+<!-- This log was last generated on Wed, 02 Dec 2026 15:49:36 GMT and should not be manually modified. -->
 
 <!-- Start content -->
+
+## 2.60.0
+
+Wed, 02 Dec 2026 15:49:36 GMT
+
+### Minor changes
+
+- Added optional `useHeaderlessDialog` support to request URL-based dialogs without a header.
 
 ## 2.59.0
 
