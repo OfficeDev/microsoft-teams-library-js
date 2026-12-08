@@ -17,7 +17,7 @@ body:
     id: version
     attributes:
       label: TeamsJS version
-      placeholder: 2.60.0
+      placeholder: "2.60.0"
     validations:
       required: true
   - type: dropdown
@@ -65,7 +65,12 @@ body:
     attributes:
       label: Needed by
       description: The date you need a fix by, if you have one.
-      placeholder: 2027-01-31
+      placeholder: "2027-01-31"
+  - type: input
+    id: contact
+    attributes:
+      label: Contact
+      description: Who we should work with on your side, if not you.
   - type: textarea
     id: logs
     attributes:

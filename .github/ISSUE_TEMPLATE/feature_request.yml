@@ -49,7 +49,7 @@ body:
     attributes:
       label: Needed by
       description: The date you need it by, if you have one.
-      placeholder: 2027-01-31
+      placeholder: "2027-01-31"
   - type: input
     id: contact
     attributes:
