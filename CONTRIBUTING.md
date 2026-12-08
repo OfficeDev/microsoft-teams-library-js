@@ -8,6 +8,7 @@
 
 - **Everyone:** open a [GitHub issue](https://github.com/OfficeDev/microsoft-teams-library-js/issues) for bugs, questions and feature requests.
 - **Microsoft employees:** post questions, feature requests and contribution proposals in the [MetaOS Hub SDK](https://teams.microsoft.com/l/channel/19%3a542c41bd1cf447ba9de5149a52842f2a%40thread.tacv2/MetaOS%2520Hub%2520SDK?groupId=1e1913ee-1d2b-4655-bcc3-dbfe7dc3c55e&tenantId=72f988bf-86f1-41af-91ab-2d7cd011db47) channel in Microsoft Teams. The link opens only for Microsoft accounts. Asking there rather than in a group chat or 1:1 means everyone can see the answer.
+- **What to include:** what you need and why, its priority (P1: blocks your release date, P2: needed this quarter, P3: nice to have), the date you need it by, and a contact. We reply within 1 business day and triage requests weekly.
 - **Security vulnerabilities:** follow [SECURITY.md](SECURITY.md), never a public issue.
 
 ## Access for Microsoft employees
