@@ -1,0 +1,57 @@
+name: Feature request
+description: Ask for a new TeamsJS capability or a change to an existing one.
+body:
+  - type: markdown
+    attributes:
+      value: |
+        Microsoft employees: see [CONTRIBUTING.md](https://github.com/OfficeDev/microsoft-teams-library-js/blob/main/CONTRIBUTING.md) for where to ask questions and request changes.
+  - type: textarea
+    id: problem
+    attributes:
+      label: The problem
+      description: What you're trying to do, and what stops you today.
+    validations:
+      required: true
+  - type: textarea
+    id: proposal
+    attributes:
+      label: What you'd like
+      description: The API or behavior you have in mind, if you have one.
+  - type: dropdown
+    id: hosts
+    attributes:
+      label: Hosts you need it in
+      multiple: true
+      options:
+        - Teams desktop
+        - Teams web
+        - Teams iOS
+        - Teams Android
+        - Outlook desktop
+        - Outlook web
+        - Outlook iOS or Android
+        - Microsoft 365 app (web or desktop)
+        - Microsoft 365 app (iOS or Android)
+        - Other (say which above)
+  - type: dropdown
+    id: impact
+    attributes:
+      label: Impact
+      description: How much this blocks you.
+      options:
+        - P1 - blocks our release date
+        - P2 - we need it this quarter
+        - P3 - nice to have
+    validations:
+      required: true
+  - type: input
+    id: needed-by
+    attributes:
+      label: Needed by
+      description: The date you need it by, if you have one.
+      placeholder: 2027-01-31
+  - type: input
+    id: contact
+    attributes:
+      label: Contact
+      description: Who we should work with on your side, if not you.
