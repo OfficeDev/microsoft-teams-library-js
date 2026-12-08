@@ -2,6 +2,11 @@
 
 One of the best ways to contribute is to participate in discussions and discuss issues. You can also contribute by submitting pull requests with code changes.
 
+## Questions and Requests
+
+- **Everyone:** open a [GitHub issue](https://github.com/OfficeDev/microsoft-teams-library-js/issues) for bugs, questions and feature requests.
+- **Microsoft employees:** post questions, feature requests and contribution proposals in the [MetaOS Hub SDK](https://teams.microsoft.com/l/channel/19%3a542c41bd1cf447ba9de5149a52842f2a%40thread.tacv2/MetaOS%2520Hub%2520SDK?groupId=1e1913ee-1d2b-4655-bcc3-dbfe7dc3c55e&tenantId=72f988bf-86f1-41af-91ab-2d7cd011db47) channel in Microsoft Teams. The link opens only for Microsoft accounts.
+
 ## API Design Guidelines
 
 Please review the [architectural guidelines](https://github.com/OfficeDev/microsoft-teams-library-js/wiki/Library-Architecture) when adding/changing functionality in the teams-js library.
