@@ -23,7 +23,7 @@ steps:
   # lockfiles gives the store the packages of both installs.
   - task: Cache@2
     inputs:
-      key: 'pnpm_v2 | "$(Agent.OS)" | pnpm-9.15.9 | $(AppHostingSdkProjectDirectory)/pnpm-lock.yaml, $(ClientSdkProjectDirectory)/pnpm-lock.yaml'
+      key: 'pnpm_v2 | "$(Agent.OS)" | "pnpm-9.15.9" | $(AppHostingSdkProjectDirectory)/pnpm-lock.yaml, $(ClientSdkProjectDirectory)/pnpm-lock.yaml'
       path: $(Pipeline.Workspace)/.pnpm-store
     displayName: Cache pnpm store
 
