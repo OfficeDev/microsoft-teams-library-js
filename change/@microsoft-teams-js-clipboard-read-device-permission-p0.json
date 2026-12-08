@@ -1,0 +1,7 @@
+{
+  "type": "minor",
+  "comment": "Added the optional `clipboard.native` runtime marker for host support of browser-native clipboard reads. Permission checks and clipboard read behavior are unchanged.",
+  "packageName": "@microsoft/teams-js",
+  "email": "leahxia@microsoft.com",
+  "dependentChangeType": "patch"
+}
