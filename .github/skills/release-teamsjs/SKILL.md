@@ -395,8 +395,6 @@ it in step 10 stays a manual **⛔ Gate 4** after you have read the result.
   interactive Proof of Presence check (a security-key prompt in the browser). Automation can set auto-complete but
   cannot pass the check, so ask the author to do it once the PR is otherwise ready. The iOS pipelines follow the
   latest release automatically. This step is easy to forget, and one recent release went without it.
-- `postrelease.yml` tries to notify a downstream repository when the prep PR merges. It currently fails on every
-  release with a credentials error, so that repository is not being notified; report it, do not block on it.
 - Compare the valid-domains list (DDL section, step 4). If the live list differs from `main`, raise a DDL run with
   the release owner.
 
@@ -600,7 +598,6 @@ Open proposals that would automate manual steps; none has merged, so the steps a
 | CHANGELOG section for PR bodies     | `tools/cli/readChangelog.js`                                                                             |
 | CI build and its artifacts          | `tools/releases/build-release.yml`, `tools/yaml-templates/build-test-publish.yml`                        |
 | Prod, SDF and DDL release pipelines | `tools/releases/prod-release.yml`, `sdf-release.yml`, `ddl-release.yml`                                  |
-| Downstream notification             | `.github/workflows/postrelease.yml`                                                                      |
 | Valid-domains source                | `packages/teams-js/src/artifactsForCDN/validDomains.json`                                                |
 | Read-only checks                    | `.github/skills/release-teamsjs/check-release.js`                                                        |
 | Published URLs step                 | `packages/teams-js/scripts/view-published-packages-urls.ps1`, run from the CI build's `scripts` artifact |

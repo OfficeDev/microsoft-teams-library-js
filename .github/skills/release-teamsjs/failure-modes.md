@@ -81,8 +81,6 @@ Each entry gives the symptom you see, the cause, and the fix. Recovery steps tha
 
 ### Expected noise
 
-- `postrelease.yml`'s downstream notification fails with a credentials error on every release, so that repository is
-  not notified. Report it to the maintainers; it does not affect publication.
 - Runs from branches that still use `EsrpRelease@10` warn that the ESRP release task runs on an end-of-life Node
   version or "will be blocked in future releases". Those branches can fail as in the next entry.
 
