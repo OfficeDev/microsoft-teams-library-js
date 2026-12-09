@@ -25,9 +25,6 @@ resources:
       source: 'microsoft-teams-library-js/M365 Platform/App SDK/OfficeDev.microsoft-teams-library-js'
       project: ISS
       branch: main
-variables:
-  - name: System.Debug
-    value: true
 extends:
   template: v1/Office.Official.PipelineTemplate.yml@CustomPipelineTemplates
   parameters:
@@ -36,6 +33,10 @@ extends:
       image: windows-latest
       os: windows
     serviceTreeId: $(serviceTreeId)
+    # Lets the Lockbox Approval Request job, or its stage, be rerun after a failed request. Without it a rerun fails with a
+    # payload hash mismatch. The person who reruns must be on the Torus team the request was raised for.
+    featureFlags:
+      enableRerunReleaseJobs: true
     customBuildTags:
       - ES365AIMigrationTooling-Release-MOBR
     stages:
