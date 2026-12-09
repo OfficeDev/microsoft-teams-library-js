@@ -62,8 +62,10 @@ function nextPostCountForSession(sessionKey: string): number {
   // Map#set does not reorder an existing key, so without this an active session
   // that happened to be inserted first would stay the "oldest" forever and be
   // evicted while still in use.
+  // The count wraps after the second request, as the shared counter did: each
+  // notifyFailure -> notifySuccess cycle in a session starts again at 0.
   postRequestCountBySession.delete(sessionKey);
-  postRequestCountBySession.set(sessionKey, currentCount + 1);
+  postRequestCountBySession.set(sessionKey, (currentCount + 1) % 2);
 
   // Evict until the bound holds rather than once per call. A single conditional
   // delete cannot recover if the map is ever more than one entry over, and the
