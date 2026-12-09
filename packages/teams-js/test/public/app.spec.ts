@@ -693,6 +693,7 @@ describe('Testing app capability', () => {
             userLicenseType: 'someUserLicenseType',
             messageId: 'someMessageId',
             parentMessageId: 'someParentMessageId',
+            launchSource: 'messageExtension',
             ringId: 'someRingId',
             appSessionId: 'appSessionId',
             meetingId: 'dummyMeetingId',
@@ -726,6 +727,7 @@ describe('Testing app capability', () => {
               locale: 'someLocale',
               messageId: 'someMessageId',
               parentMessageId: 'someParentMessageId',
+              launchSource: 'messageExtension',
               sessionId: 'appSessionId',
               theme: 'someTheme',
               brandColorPalettes: mockBrandColorPalettes,
@@ -822,6 +824,27 @@ describe('Testing app capability', () => {
         });
       });
     });
+
+    it.each(['messageExtension', 'MESSAGEEXTENSION', 'futureLaunchSource', '', undefined])(
+        'app.getContext should preserve launchSource %j',
+        async (launchSource) => {
+          await utils.initializeWithContext(FrameContexts.content);
+
+          const legacyContext: Context = {
+            entityId: 'someEntityId',
+            locale: 'en-us',
+            ...(launchSource === undefined ? {} : { launchSource }),
+          };
+          const contextPromise = app.getContext();
+          const getContextMessage = utils.findMessageByFunc('getContext');
+          expect(getContextMessage).not.toBeNull();
+
+          await utils.respondToMessage(getContextMessage, legacyContext);
+
+          const actualContext = await contextPromise;
+          expect(actualContext.app.launchSource).toBe(launchSource);
+        },
+      );
 
     describe('Testing app.notifyAppLoaded function', () => {
       it('app.notifyAppLoaded should not allow calls before initialization', () => {
