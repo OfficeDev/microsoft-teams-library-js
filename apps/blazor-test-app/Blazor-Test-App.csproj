@@ -28,6 +28,12 @@
     <PackageReference Include="Microsoft.Bcl.Memory" Version="9.0.15" />
     <!-- CVE-2026-44503: Pin Microsoft.Graph.Core to patched version (transitive via Microsoft.Graph); 3.2.6 brings Microsoft.Kiota.Abstractions >= 1.22.1 -->
     <PackageReference Include="Microsoft.Graph.Core" Version="3.2.6" />
+    <!-- Pin the IdentityModel family (transitive via Microsoft.Graph.Core, JwtBearer, Bot.Connector and TeamsFx) to 8.25.0 for upstream security fixes; keep every IdentityModel package on the same version -->
+    <PackageReference Include="Microsoft.IdentityModel.JsonWebTokens" Version="8.25.0" />
+    <PackageReference Include="Microsoft.IdentityModel.Protocols.OpenIdConnect" Version="8.25.0" />
+    <PackageReference Include="Microsoft.IdentityModel.Tokens" Version="8.25.0" />
+    <PackageReference Include="Microsoft.IdentityModel.Validators" Version="8.25.0" />
+    <PackageReference Include="System.IdentityModel.Tokens.Jwt" Version="8.25.0" />
   </ItemGroup>
 
   <ItemGroup>
