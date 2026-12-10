@@ -1,0 +1,29 @@
+# Who can approve issues with /approve: the members of @OfficeDev/teams-client-sdk-approvers.
+# The /approve automation reads this file from main, because automations can't read team membership.
+# Keep it in step with the team: when someone joins or leaves, regenerate it and open a PR (needs a
+# code-owner approval like any other change):
+#   gh api "orgs/OfficeDev/teams/teams-client-sdk-approvers/members?per_page=100" --paginate --jq ".[].login" | sort
+# One GitHub login per line. Lines starting with # are ignored.
+aeunms
+baljesingh
+edwardlee-msft
+Ella-ly
+erikadoyle
+erinha
+jekloudaMSFT
+jimchou-dev
+JoshuaLai
+juanscr
+KangxuanYe
+lakhveerk
+Leah-Xia-Microsoft
+maglims
+marianamu-MSFT
+MengyiGong
+ndangudubiyyam
+palatter
+sbtron
+sunbrk
+vhuseinova-msft
+waynemo
+ydogandjiev
