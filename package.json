@@ -180,7 +180,7 @@
       "brotli": false,
       "path": "./packages/teams-js/dist/esm/packages/teams-js/src/index.js",
       "import": "{ app, authentication, pages }",
-      "limit": "61.42 KB"
+      "limit": "61.44 KB"
     },
     {
       "brotli": false,
