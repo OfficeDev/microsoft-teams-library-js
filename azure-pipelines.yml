@@ -64,6 +64,8 @@ extends:
         include:
           - repository: AndroidAppHostingSdk
           - repository: IOSAppHostingSdk
+        exclude:
+          - repository: AppHostingSdk
       codeql:
         compiled:
           enabled: false
