@@ -13,9 +13,9 @@ import { runtime } from '../runtime';
 import * as self from './self';
 
 /**
- * v2 APIs telemetry file: All of APIs in this capability file should send out API version v2 ONLY
+ * API version v3 telemetry accounts for opening stage views from content and side panel contexts.
  */
-const stageViewTelemetryVersionNumber: ApiVersionNumber = ApiVersionNumber.V_2;
+const stageViewTelemetryVersionNumber: ApiVersionNumber = ApiVersionNumber.V_3;
 
 /**
  * Parameters to open a stage view.

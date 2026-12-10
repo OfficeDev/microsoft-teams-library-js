@@ -91,6 +91,7 @@ describe('stageView', () => {
 
         const openStageViewMessage = utils.findMessageByFunc('stageView.open');
         expect(openStageViewMessage).not.toBeNull();
+        expect(openStageViewMessage.apiVersionTag).toBe('v3_stageView.open');
         expect(openStageViewMessage.args).toEqual([stageViewParams]);
 
         utils.respondToMessage(openStageViewMessage, null);
@@ -215,6 +216,7 @@ describe('stageView', () => {
 
       const closeStageViewMessage = utils.findMessageByFunc('stageView.self.close');
       expect(closeStageViewMessage).not.toBeNull();
+      expect(closeStageViewMessage.apiVersionTag).toBe('v2_stageView.self.close');
       expect(closeStageViewMessage.args).toEqual([]);
       expect(utils.findMessageByFunc('stageView.self.close', 1)).toBeNull();
 
