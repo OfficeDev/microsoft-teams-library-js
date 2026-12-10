@@ -34,24 +34,33 @@ body:
         - Microsoft 365 app (iOS or Android)
         - Other (say which above)
   - type: dropdown
-    id: impact
+    id: priority
     attributes:
-      label: Impact
-      description: How much this blocks you.
+      label: Priority
+      description: How much this matters to you. A maintainer sets the issue's priority at triage; this is your input to it.
       options:
-        - P1 - blocks our release date
-        - P2 - we need it this quarter
-        - P3 - nice to have
+        - P1 (blocks your release date)
+        - P2 (needed this quarter)
+        - P3 (nice to have)
     validations:
       required: true
-  - type: input
+  - type: dropdown
     id: needed-by
     attributes:
       label: Needed by
-      description: The date you need it by, if you have one.
-      placeholder: "2027-01-31"
+      description: When you need it. If there's a fixed date or ship milestone, name it in the issue text too.
+      options:
+        - Within 2 weeks
+        - Within a month
+        - This quarter
+        - Next quarter or later
+        - No fixed date
+    validations:
+      required: true
   - type: input
-    id: contact
+    id: channel-thread
     attributes:
-      label: Contact
-      description: Who we should work with on your side, if not you.
+      label: Channel thread
+      description: "Optional, for Microsoft employees. If you posted in the MetaOS Hub SDK channel, paste the thread's link (in Teams: More options, then Copy link). After you submit, reply in the thread with this issue's link."
+    validations:
+      required: false
