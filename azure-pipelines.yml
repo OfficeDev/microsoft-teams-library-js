@@ -39,12 +39,6 @@ extends:
         parser: '@typescript-eslint/parser'
         parserOptions: 'ecmaFeatures:{jsx:true}\necmaVersion:12\nsourceType:module\nproject:$(Build.SourcesDirectory)/tsconfig.common.json'
         enableExclusions: true
-        # The Guardian ESLint task runs typescript 4.3.2 with --exit-on-fatal-error, and the 1ES template
-        # forces that flag on. It cannot parse inline `type` import modifiers (TypeScript 4.5; 11 of the
-        # files below) or `satisfies` (TypeScript 4.9; ignored-app-message-telemetry.ts), so these files
-        # make the scan of the Hub SDK source repo exit with code 2. They produce no findings today
-        # because a parse error is all ESLint reports for them. Remove an entry once the file no longer
-        # uses that syntax, or all of them once the task's bundled TypeScript is 4.9 or later.
         exclusionPatterns: |-
           **/*.d.ts
           **/*.spec.js
@@ -53,18 +47,6 @@ extends:
           **/*.spec.tsx
           **/*.test.ts
           **/*.test.tsx
-          **/apps/perf-analysis-app/src/components/performance-test-runner.tsx
-          **/apps/perf-analysis-app/src/hooks/use-performance-test.ts
-          **/apps/tree-shaking-test-apps/src/minimal-hub.tsx
-          **/apps/tree-shaking-test-apps/src/services/authenticationService.ts
-          **/apps/tree-shaking-test-apps/src/services/pageService.ts
-          **/apps/widget-hosting-service/src/widget-host.tsx
-          **/packages/hub-sdk-integration-tests/src/bridge/index.ts
-          **/packages/metaos-hub-sdk/src/meta-os-app-container.tsx
-          **/packages/metaos-hub-sdk/src/Services/app-init-retry-telemetry.ts
-          **/packages/metaos-hub-sdk/src/Services/hosted-web-content-sdk.ts
-          **/packages/metaos-hub-sdk/src/Services/ignored-app-message-telemetry.ts
-          **/packages/metaos-hub-sdk/src/Services/messages.interface.ts
         customEnvironments: true
         environmentsBrowser: true
         environmentsNode: true
@@ -74,9 +56,12 @@ extends:
         environmentsEs2017: false
         environmentsEs2020: true
         environmentsJest: false
+      # The Hub SDK checkout (AppHostingSdk) isn't scanned here: the Hub SDK repo's own pipelines run
+      # the same SDL source scan on it, and this template's forced --exit-on-fatal-error made its scan
+      # exit with code 2 on TypeScript syntax the task's parser can't read. The Android and iOS
+      # checkouts stay scanned.
       sourceRepositoriesToScan:
         include:
-          - repository: AppHostingSdk
           - repository: AndroidAppHostingSdk
           - repository: IOSAppHostingSdk
       codeql:
