@@ -122,7 +122,9 @@ extends:
       # Playwright E2E tests
       - stage: Latest_E2E_Playwright
         displayName: 'Latest E2E Tests (Playwright)'
-        dependsOn: Build
+        # The E2E jobs check out and build everything themselves and use no Build stage output,
+        # so they start with the Build stage instead of waiting for it.
+        dependsOn: []
         jobs:
           - template: tools/yaml-templates/web-e2e-playwright-tests-job.yml@self
             parameters:
@@ -131,7 +133,7 @@ extends:
 
       - stage: Perf_and_Android_E2E
         displayName: 'Perf & Android E2E Tests'
-        dependsOn: Build
+        dependsOn: []
         jobs:
           # Perf E2E disabled: the E2ETest1 job runs a Cypress-based E2E test on
           # the ubuntu ExDShared pool (not the Android KVM pool) and is blocked by
