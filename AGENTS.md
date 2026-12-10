@@ -14,7 +14,7 @@ This is the **microsoft-teams-library-js** monorepo: a pnpm workspace managed wi
 | `apps/ssr-test-app`              | Checks the library still works in server-side rendering                       |
 | `apps/teams-perf-test-app`       | Measures library load time                                                    |
 | `apps/tree-shaking-test-app`     | Checks tree-shaking                                                           |
-| `apps/typed-dependency-test-app` | Checks consumers' TypeScript typings                                          |
+| `apps/typed-dependency-tester`   | Checks consumers' TypeScript typings                                          |
 | `apps/blazor-test-app`           | Blazor test app (needs the .NET SDK; skip it unless you change it)            |
 | `tools/`                         | Bundle-size tools, CLI scripts, release pipeline YAML and scripts             |
 | `.github/skills/release-teamsjs` | Release skill and its checker (see [Releases](#releases))                     |
