@@ -6,7 +6,19 @@ import { ApiWithTextInput } from './utils';
  * This file contains links and BoxButtons for Browser APIs to test the behavior of link redirection
  */
 
-const teamsTestTabURL = 'https://teams-test-tab.azurewebsites.net/';
+const teamsTestTabURL = 'https://example.invalid/';
+
+// Only web URLs: a javascript: or data: URL typed into the input would run script in this page.
+const toWebUrl = (input: unknown): string => {
+  if (typeof input !== 'string') {
+    throw new Error('Input should be a string');
+  }
+  const { protocol } = new URL(input);
+  if (protocol !== 'https:' && protocol !== 'http:') {
+    throw new Error('Input should be an http or https URL');
+  }
+  return input;
+};
 
 const MoveToLink = (): ReactElement =>
   ApiWithTextInput<string>({
@@ -14,19 +26,14 @@ const MoveToLink = (): ReactElement =>
     title: 'Move to Link',
     onClick: {
       validateInput: (input) => {
-        if (typeof input !== 'string') {
-          throw new Error('Input should be a string');
-        }
-
-        // validate that input should also be a valid URL
-        new URL(input);
+        toWebUrl(input);
       },
       submit: async (input) => {
-        window.location.href = input;
+        window.location.href = toWebUrl(input);
         return Promise.resolve('Moved to new link');
       },
     },
-    defaultInput: '"https://www.bing.com"',
+    defaultInput: '"https://example.invalid"',
   });
 
 const OpenLinkInNewWindow = (): ReactElement =>
@@ -35,19 +42,14 @@ const OpenLinkInNewWindow = (): ReactElement =>
     title: 'Open link in new window',
     onClick: {
       validateInput: (input) => {
-        if (typeof input !== 'string') {
-          throw new Error('Input should be a string');
-        }
-
-        // validate that input should also be a valid URL
-        new URL(input);
+        toWebUrl(input);
       },
       submit: async (input) => {
-        window.open(input);
+        window.open(toWebUrl(input));
         return Promise.resolve('Link opened');
       },
     },
-    defaultInput: '"https://www.bing.com"',
+    defaultInput: '"https://example.invalid"',
   });
 
 const Links = (): ReactElement => (
@@ -73,7 +75,7 @@ const Links = (): ReactElement => (
       Target Top
     </a>
     <br />
-    <a rel="noreferrer" href="https://www.bing.com/" target="_blank">
+    <a rel="noreferrer" href="https://example.invalid/" target="_blank">
       Target Blank Bing
     </a>
     <br />

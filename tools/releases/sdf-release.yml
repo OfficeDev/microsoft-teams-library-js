@@ -1,4 +1,14 @@
 trigger: none
+# The weekly SDF beta queues itself every Wednesday at 18:00 UTC (10:00 PST, 11:00 PDT), within the hours it has been
+# queued by hand. Check_Skip decides whether a scheduled run publishes, using tools/releases/sdf-beta-schedule.js from
+# the CI build's scripts artifact; manual runs always publish. Both still need the Lockbox approval.
+schedules:
+  - cron: '0 18 * * 3'
+    displayName: Weekly SDF beta
+    branches:
+      include:
+        - main
+    always: true
 resources:
   repositories:
     - repository: CustomPipelineTemplates
@@ -6,9 +16,12 @@ resources:
       name: 1ESPipelineTemplates/OfficePipelineTemplates
       ref: refs/tags/release
   pipelines:
+    # Without a branch, a scheduled run takes the latest successful run of the CI pipeline on any branch, which can be
+    # a release branch build with no beta version. Manual runs can still pick another build.
     - pipeline: microsoft-teams-library-js-pipeline
       source: 'microsoft-teams-library-js/M365 Platform/App SDK/OfficeDev.microsoft-teams-library-js'
       project: ISS
+      branch: main
 variables:
   - name: System.Debug
     value: true
@@ -23,9 +36,54 @@ extends:
     customBuildTags:
       - ES365AIMigrationTooling-Release-MOBR
     stages:
+      - stage: Check_Skip
+        displayName: Check the weekly beta skip rule
+        dependsOn: []
+        jobs:
+          - job: Check
+            displayName: Decide whether this run publishes
+            # A release job, so the stage adds no source analysis and the Lockbox stage waits only for this decision.
+            # Release jobs cannot check out the repository, so the script comes from the CI build.
+            templateContext:
+              type: releaseJob
+              isProduction: false
+              inputs:
+                - input: pipelineArtifact
+                  pipeline: microsoft-teams-library-js-pipeline
+                  artifactName: NPMFeed
+                  targetPath: $(Pipeline.Workspace)/NPMFeed
+                - input: pipelineArtifact
+                  pipeline: microsoft-teams-library-js-pipeline
+                  artifactName: scripts
+                  targetPath: $(Pipeline.Workspace)/scripts
+            steps:
+              - task: NodeTool@0
+                displayName: Use Node 18.x
+                condition: eq(variables['Build.Reason'], 'Schedule')
+                inputs:
+                  versionSpec: 18.x
+              - task: PowerShell@2
+                name: Decide
+                displayName: Apply the skip rule
+                condition: eq(variables['Build.Reason'], 'Schedule')
+                inputs:
+                  targetType: inline
+                  script: >-
+                    node '$(Pipeline.Workspace)/scripts/sdf-beta-schedule.js'
+                    --reason '$(Build.Reason)'
+                    --npm-feed '$(Pipeline.Workspace)/NPMFeed'
+                    --alias microsoft-teams-library-js-pipeline
+                    --source-branch '$(resources.pipeline.microsoft-teams-library-js-pipeline.sourceBranch)'
+                    --run-id '$(resources.pipeline.microsoft-teams-library-js-pipeline.runID)'
+                    --run-name '$(resources.pipeline.microsoft-teams-library-js-pipeline.runName)'
+                    --commit '$(resources.pipeline.microsoft-teams-library-js-pipeline.sourceCommit)'
+                env:
+                  SYSTEM_ACCESSTOKEN: $(System.AccessToken)
       - stage: Prod_Lockbox_Approval_Deployment
         displayName: Lockbox Approval/Deployment
-        dependsOn: []
+        dependsOn: Check_Skip
+        # Manual runs skip the Decide step and always publish.
+        condition: and(succeeded(), or(ne(variables['Build.Reason'], 'Schedule'), eq(dependencies.Check_Skip.outputs['Check.Decide.publish'], 'true')))
         templateContext:
           cloud: Public
           isProduction: false
@@ -36,10 +94,45 @@ extends:
               subscriptionIds:
                 - $(subscriptionId)
         jobs:
+          # Still on the deprecated m365-custom workflow because the 1CDN upload uses Lockbox credentials; it moves to an
+          # Ev2 shell extension once that infrastructure exists. The npm publish runs in Npm_Publish.
           - job: Agent_job
             templateContext:
               type: releaseJob
               workflow: m365-custom
+              inputs:
+                - input: pipelineArtifact
+                  pipeline: microsoft-teams-library-js-pipeline
+                  artifactName: CDNFeed
+                  targetPath: $(System.DefaultWorkingDirectory)/microsoft-teams-library-js-pipeline/CDNFeed
+            steps:
+              - task: prepare-deployment@1
+                displayName: Prepare deployment
+                inputs:
+                  taskType: credentialFetchTaskAzureRM
+                  armserviceconnection: $(serviceConnectionId)
+                  subscriptionid: $(subscriptionId)
+              - task: M365CdnAssetsUpload@3
+                displayName: Push teams-js to M365 1CDN (SDF)
+                inputs:
+                  SourcePath: $(System.DefaultWorkingDirectory)/microsoft-teams-library-js-pipeline/CDNFeed/*
+                  ConnectedServiceNameARM: $(serviceConnectionId)
+                  Environment: PublicCloudSDF
+                  ContainerName: teams-js
+                  AdditionalArgumentsForBlobCopy: --overwrite=false --log-level=INFO --recursive
+      # The ESRP npm publish needs no Lockbox credentials, so it runs as a plain release job on the pipeline's pool
+      # instead of the deprecated m365-custom workflow. Depending on the Lockbox stage keeps npm behind that approval,
+      # and a scheduled run that skips the Lockbox stage skips this one too.
+      - stage: Npm_Publish
+        displayName: Publish to npm
+        dependsOn:
+          - Prod_Lockbox_Approval_Deployment
+        jobs:
+          - job: Npm_publish
+            displayName: Publish to npm
+            templateContext:
+              type: releaseJob
+              isProduction: false
               inputs:
                 - input: pipelineArtifact
                   pipeline: microsoft-teams-library-js-pipeline
@@ -53,18 +146,11 @@ extends:
                   pipeline: microsoft-teams-library-js-pipeline
                   artifactName: scripts
                   targetPath: $(System.DefaultWorkingDirectory)/microsoft-teams-library-js-pipeline/scripts
-
             steps:
-              - task: prepare-deployment@1
-                displayName: Prepare deployment
-                inputs:
-                  taskType: credentialFetchTaskAzureRM
-                  armserviceconnection: $(serviceConnectionId)
-                  subscriptionid: $(subscriptionId)
-              - task: AssetRetention@3
+              # Non-production release jobs don't get the template-injected ARROW step, so SDF runs it explicitly.
+              - task: AssetRetention@6
                 displayName: ARtifact Retention Orchestrator Workflow (ARROW)
                 inputs:
-                  ArrowServiceConnection: $(arrowServiceConnectionId)
                   IsShipped: true
               - task: NodeTool@0
                 displayName: Use Node 18.x
@@ -77,7 +163,7 @@ extends:
                   workingDir: $(System.DefaultWorkingDirectory)/microsoft-teams-library-js-pipeline/NPMFeed
                   verbose: false
                   customCommand: pack
-              - task: EsrpRelease@10
+              - task: EsrpRelease@13
                 displayName: Publish to npm (tag beta) - ESRP release
                 inputs:
                   connectedservicename: '$(connectedServiceName)'
@@ -96,17 +182,9 @@ extends:
                   mainpublisher: '$(mainPublisher)'
                   domaintenantid: '$(domainTenantId)'
                   productstate: 'Beta'
-              - task: M365CdnAssetsUpload@3
-                displayName: Push teams-js to M365 1CDN (SDF)
-                inputs:
-                  SourcePath: $(System.DefaultWorkingDirectory)/microsoft-teams-library-js-pipeline/CDNFeed/*
-                  ConnectedServiceNameARM: $(serviceConnectionId)
-                  Environment: PublicCloudSDF
-                  ContainerName: teams-js
-                  AdditionalArgumentsForBlobCopy: --overwrite=false --log-level=INFO --recursive
               - task: PowerShell@2
                 displayName: View Published Package URLs
                 inputs:
                   targetType: 'filePath'
                   filePath: 'microsoft-teams-library-js-pipeline/scripts/view-published-packages-urls.ps1'
-                  arguments: -PIPELINE_WORKSPACE $(System.DefaultWorkingDirectory)
+                  arguments: -PIPELINE_WORKSPACE $(System.DefaultWorkingDirectory) -CDN_HOST res-sdf.cdn.office.net

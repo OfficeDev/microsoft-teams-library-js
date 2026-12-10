@@ -17,28 +17,39 @@ steps:
     displayName: 'Install Node.js'
 
   # Cache task is used to create a cache of files which won't change between jobs, task, or steps.
-  # In this task below a unique identifier(fingerprint) is created for the cache name, usually it's
-  #   'command_name | operating_system | lockfile'
-  # in our case it is 'pnpm | "$(Agent.OS)" | $(AppHostingSdkProjectDirectory)/pnpm-lock.yaml'
-  # and for the path is the directory which needs to be cached.
-  # Here `node_modules` are cached which are dowloaded from the scoped/private registry to build the mono-repo.
+  # The pnpm store is shared by the app host and client sdk installs below, so one cache holds both.
+  # Its key is 'command_name | operating_system | pnpm version | lockfiles': the store layout depends on
+  # the pnpm version (keep it in step with the `npm install -g pnpm@...` below), and the hash of both
+  # lockfiles gives the store the packages of both installs.
   - task: Cache@2
     inputs:
-      key: 'pnpm_v1 | "$(Agent.OS)" | $(AppHostingSdkProjectDirectory)/pnpm-lock.yaml'
+      key: 'pnpm_v2 | "$(Agent.OS)" | "pnpm-9.15.9" | $(AppHostingSdkProjectDirectory)/pnpm-lock.yaml, $(ClientSdkProjectDirectory)/pnpm-lock.yaml'
       path: $(Pipeline.Workspace)/.pnpm-store
-    displayName: Cache app host node_modules pnpm
+    displayName: Cache pnpm store
 
-  - task: Cache@2
+  # Configure and authenticate the CFS-backed npm feed before installing pnpm
+  # to avoid public-registry access in isolated (CFSClean) pipelines.
+  - script: |
+      printf '\nregistry=https://office.pkgs.visualstudio.com/ISS/_packaging/ISS_PublicPackages/npm/registry/\n' >> .npmrc
+      echo "always-auth=true" >> .npmrc
+    displayName: 'Configure CFS-compliant npm registry for client sdk'
+    workingDirectory: '$(ClientSdkProjectDirectory)'
+
+  - task: npmAuthenticate@0
     inputs:
-      key: 'pnpm_v1 | "$(Agent.OS)" | $(ClientSdkProjectDirectory)/pnpm-lock.yaml'
-      path: $(Pipeline.Workspace)/.pnpm-store
-    displayName: Cache client sdk node_modules pnpm
+      workingFile: '$(ClientSdkProjectDirectory)/.npmrc'
 
   - script: |
-      corepack enable
-      corepack prepare pnpm@9.0.6 --activate
+      npm install -g pnpm@9.15.9 --registry "https://office.pkgs.visualstudio.com/ISS/_packaging/ISS_PublicPackages/npm/registry/" --globalconfig "$(ClientSdkProjectDirectory)/.npmrc"
       pnpm config set store-dir $(Pipeline.Workspace)/.pnpm-store
     displayName: 'Setup pnpm'
+
+  - script: |
+      sed -i '/^registry=/d' .npmrc
+      printf '\nregistry=https://office.pkgs.visualstudio.com/ISS/_packaging/ISS_PublicPackages/npm/registry/\n' >> .npmrc
+      echo "always-auth=true" >> .npmrc
+    displayName: 'Configure CFS-compliant npm registry for app hosting sdk'
+    workingDirectory: '$(AppHostingSdkProjectDirectory)'
 
   - task: npmAuthenticate@0
     inputs:
@@ -48,13 +59,13 @@ steps:
   # CYPRESS_INSTALL_BINARY is set via the step env (not a bare shell assignment)
   # so that it is exported to the pnpm child process.
   - script: |
-      rm -rf $(pnpm store path)
       sed -i '/"preinstall":/d' package.json
       pnpm install --frozen-lockfile
     displayName: Install app hosting dependencies
     workingDirectory: '$(AppHostingSdkProjectDirectory)'
     env:
       CYPRESS_INSTALL_BINARY: '0'
+      NEXT_TELEMETRY_DISABLED: '1'
 
   - task: CodeQL3000Init@0
     inputs:
@@ -64,16 +75,55 @@ steps:
       pnpm build
     displayName: 'Build app hosting sdk'
     workingDirectory: '$(AppHostingSdkProjectDirectory)'
+    env:
+      NEXT_TELEMETRY_DISABLED: '1'
+      SIZE_LIMIT_FAKE_TIME: '1'
 
   - script: |
-      pnpm install
+      pnpm install --frozen-lockfile
     displayName: 'Install client sdk dependencies'
     workingDirectory: '$(ClientSdkProjectDirectory)'
+    env:
+      CYPRESS_INSTALL_BINARY: '0'
+      NEXT_TELEMETRY_DISABLED: '1'
+
+  # Generate nuget.config for the Blazor test app at pipeline time so that:
+  # 1. dotnet restore uses the CFS-backed ADO feed (CFSClean compliant)
+  # 2. The file is NOT committed to the repo (avoids SSCA CFS0013 scanner errors
+  #    and allows external contributors to build without it using default nuget.org)
+  - script: |
+      cat > $(ClientSdkProjectDirectory)/apps/blazor-test-app/nuget.config << 'EOF'
+      <?xml version="1.0" encoding="utf-8"?>
+      <configuration>
+        <packageSources>
+          <clear />
+          <add key="CFS-NuGet" value="https://office.pkgs.visualstudio.com/ISS/_packaging/ISS_PublicPackages/nuget/v3/index.json" />
+        </packageSources>
+      </configuration>
+      EOF
+    displayName: 'Generate Blazor nuget.config (CFS feed only)'
+
+  - template: install-dotnet-sdk.yml
+    parameters:
+      workingDirectory: '$(ClientSdkProjectDirectory)/apps/blazor-test-app'
+
+  - task: NuGetAuthenticate@1
+
+  - task: DotNetCoreCLI@2
+    displayName: 'Restore Blazor NuGet packages'
+    inputs:
+      command: 'restore'
+      projects: '$(ClientSdkProjectDirectory)/apps/blazor-test-app/Blazor-Test-App.csproj'
+      feedsToUse: 'config'
+      nugetConfigPath: '$(ClientSdkProjectDirectory)/apps/blazor-test-app/nuget.config'
 
   - script: |
       pnpm build-force-blazor
     displayName: 'Build client sdk'
     workingDirectory: '$(ClientSdkProjectDirectory)'
+    env:
+      NEXT_TELEMETRY_DISABLED: '1'
+      SIZE_LIMIT_FAKE_TIME: '1'
 
   - task: CmdLine@2
     displayName: 'Configure host machine'
@@ -82,6 +132,8 @@ steps:
         sudo chmod -R 755 ./ 
         pnpm run setup
       workingDirectory: '$(AppHostingSdkProjectDirectory)'
+    env:
+      NEXT_TELEMETRY_DISABLED: '1'
 
   - task: CodeQL3000Finalize@0
     condition: always()

@@ -1,6 +1,6 @@
 /* eslint-disable @typescript-eslint/no-explicit-any*/
 
-import { HostFeatures } from './app/app';
+import type { BrandColorPalettes, HostFeatures } from './app/app';
 import {
   ChannelType,
   DialogDimension,
@@ -441,6 +441,19 @@ export interface Context {
 
   /**
    * @deprecated
+   * As of TeamsJS v2.0.0, please use
+   * {@link app.AppInfo.brandColorPalettes | app.Context.app.brandColorPalettes} instead
+   *
+   * Brand color palettes supplied by the host.
+   *
+   * Each key identifies a palette format (for example, `"fluentui/v9"`), which defines its required shades and color
+   * syntax. Each update replaces the whole map rather than merging with it. `undefined` means no palettes are available,
+   * such as after the host clears them.
+   */
+  brandColorPalettes?: BrandColorPalettes;
+
+  /**
+   * @deprecated
    * As of TeamsJS v2.0.0, please use {@link app.PageInfo.isFullScreen | app.Context.page.isFullScreen} instead
    *
    * Indication whether the tab is in full-screen mode.
@@ -645,6 +658,14 @@ export interface Context {
    * This is only available in task modules launched from bot cards.
    */
   parentMessageId?: string;
+  
+  /**
+   * @deprecated
+   * Use {@link app.AppInfo.launchSource | app.Context.app.launchSource} instead.
+   *
+   * Host-provided launch source for telemetry; may be absent and is not stable across hosts or versions.
+   */
+  launchSource?: string;
 
   /**
    * @deprecated
@@ -946,6 +967,15 @@ export interface DialogSize {
  */
 export interface UrlDialogInfo extends BaseDialogInfo {
   /**
+   * When true, requests a dialog without a header.
+   *
+   * @internal
+   * Limited to Microsoft-internal use
+   * @protected
+   */
+  useHeaderlessDialog?: boolean;
+
+  /**
    * The url to be rendered in the webview/iframe.
    *
    * @remarks
@@ -976,6 +1006,15 @@ export interface BotUrlDialogInfo extends UrlDialogInfo {
  * Data structure to describe dialog information
  */
 export interface DialogInfo {
+  /**
+   * When true, requests a dialog without a header.
+   *
+   * @internal
+   * Limited to Microsoft-internal use
+   * @protected
+   */
+  useHeaderlessDialog?: boolean;
+
   /**
    * The url to be rendered in the webview/iframe.
    *
@@ -1159,7 +1198,23 @@ export enum ErrorCode {
 
 /** @hidden */
 export enum DevicePermission {
+  /**
+   * Permission to read the contents of the system clipboard.
+   *
+   * @remarks
+   * This is the app manifest and TeamsJS wire value. The browser Permissions-Policy
+   * directive uses the separate `clipboard-read` spelling.
+   */
+  ClipboardRead = 'clipboardRead',
   GeoLocation = 'geolocation',
+  /**
+   * Permission to access devices on the user's local network.
+   *
+   * @remarks
+   * This is the TeamsJS wire value. The browser Permissions-Policy directive uses the separate
+   * `local-network-access` spelling.
+   */
+  LocalNetworkAccess = 'localNetworkAccess',
   Media = 'media',
 }
 
