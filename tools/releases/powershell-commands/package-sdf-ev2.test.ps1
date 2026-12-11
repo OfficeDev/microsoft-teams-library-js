@@ -15,6 +15,7 @@ $settings = @{
   SDF_EV2_SERVICE_GROUP = 'Example.TeamsJS.SDF'
   SDF_EV2_LOCATION = 'westus2'
   SDF_EV2_NPM_REGISTRY = 'https://example.pkgs.visualstudio.com/Project/_packaging/build/npm/registry/'
+  SYSTEM_COLLECTIONURI = 'https://dev.azure.com/example/'
   BUILD_BUILDID = '123'
 }
 $originalEnvironment = @{}
@@ -55,7 +56,7 @@ function Invoke-Package($case, [string]$mode, [int]$expected = 0, [string]$patte
 
 function Install-Fixture($case) {
   $package = Join-Path $case.ToolDirectory 'node_modules\@1cdn\upload-assets-ev2'
-  Write-Fixture (Join-Path $package 'package.json') '{"name":"@1cdn/upload-assets-ev2","version":"1.2.0","dependencies":{"example-dependency":"1.0.0"}}'
+  Write-Fixture (Join-Path $package 'package.json') '{"name":"@1cdn/upload-assets-ev2","version":"1.2.1","dependencies":{"example-dependency":"1.0.0"}}'
   Write-Fixture (Join-Path $package 'dist\index.js') '// fixture, never executed'
   Write-Fixture (Join-Path $package 'scripts\run-upload-jobs.js') '// fixture, never executed'
   Write-Fixture (Join-Path $package 'scripts\bootstrap.ps1') ('$NODE_VERSION = "24.0.0"' + "`n" + '$AZCOPY_VERSION = "10.0.0"')
@@ -98,6 +99,9 @@ try {
   Assert (-not $parameters.shellExtensions[0].properties.useFallbackLocations) 'The fixed subnet must not move to a fallback region.'
   Assert ($bindings.scopeBindings[0].bindings[0].replaceWith -eq $settings.SDF_EV2_MANAGED_IDENTITY_RESOURCE_ID) 'Incorrect identity binding.'
   Assert (($launch.environmentVariables | Where-Object name -eq 'ENVIRONMENT').value -eq 'SDF') 'The upload must target SDF only.'
+  $jobTimeout = [int]($launch.environmentVariables | Where-Object name -eq 'UPLOAD_JOB_TIMEOUT_MINUTES').value
+  $shellTimeout = [Xml.XmlConvert]::ToTimeSpan($parameters.shellExtensions[0].properties.maxExecutionTime).TotalMinutes
+  Assert ($jobTimeout -gt 0 -and $jobTimeout -lt $shellTimeout) 'The upload job timeout must leave time for bootstrap within the shell timeout.'
   Assert (($launch.environmentVariables | Where-Object name -eq 'ADDITIONAL_AZCOPY_ARGS').value -eq
     '--overwrite=false --log-level=INFO --recursive') 'The existing immutable-upload flags must be preserved.'
   Assert ((Get-Content -LiteralPath (Join-Path $serviceRoot 'version.txt') -Raw).Trim() -eq '1.0.123') 'Rollout versions must identify the build.'
@@ -117,10 +121,18 @@ try {
     Assert ((Read-ZipText $assets "payload/$version/js/MicrosoftTeams.min.js") -ceq 'console.log("bundle");') 'Bundle bytes changed.'
     $config = Read-ZipText $tool 'upload-config.json' | ConvertFrom-Json
     Assert ($config.jobs[0].containers -ceq 'teams-js') 'Wrong CDN container.'
-    Assert ($config.jobs[0].sourcePath -ceq '.' -and $config.jobs[0].blobPrefix -ceq '') 'Do not strip or duplicate the version path.'
+    $assetRoot = $config.jobs[0].sourcePath
+    Assert ($assetRoot -ceq 'payload' -and $config.jobs[0].blobPrefix -ceq '') 'sourcePath must select the named ZIP root without adding a blob prefix.'
+    $blobPaths = @($names | ForEach-Object {
+      Assert ($_.StartsWith("$assetRoot/", [StringComparison]::Ordinal)) 'Every asset must be under the selected named root.'
+      $_.Substring($assetRoot.Length + 1)
+    })
+    $originalPaths = @(Get-ChildItem -LiteralPath (Join-Path $case.CDNFeed $version) -Recurse -File |
+      ForEach-Object { [IO.Path]::GetRelativePath($case.CDNFeed, $_.FullName).Replace('\', '/') })
+    Assert (@(Compare-Object $originalPaths $blobPaths -CaseSensitive).Count -eq 0) 'The named-root contract must preserve exactly the original versioned CDN paths.'
     Assert ($null -ne $tool.GetEntry('node_modules/example-dependency/index.js')) 'Hoisted production dependencies were omitted.'
     Assert (-not ($tool.Entries.FullName -match '(^|/)\.npmrc$|^test-assets/|^payload/|^node_modules/@1cdn/upload-assets-ev2/')) 'Credentials, assets or a duplicate tool entered the shell ZIP.'
-    Assert ((Read-ZipText $tool 'package.json' | ConvertFrom-Json).version -eq '1.2.0') 'Built tool version differs from the pin.'
+    Assert ((Read-ZipText $tool 'package.json' | ConvertFrom-Json).version -eq '1.2.1') 'Built tool version differs from the pin.'
   } finally { $assets.Dispose(); $tool.Dispose() }
   Write-Host 'Passed: complete artifact, identity/network wiring, dependency closure and versioned payload paths'
 
@@ -138,6 +150,11 @@ try {
     @{ name = 'wrong-registry'; values = @{ SDF_EV2_NPM_REGISTRY = 'https://example.invalid/npm/registry/' }; pattern = 'approved HTTPS' }
     @{ name = 'malformed-registry'; values = @{ SDF_EV2_NPM_REGISTRY = 'not a URI' }; pattern = 'approved HTTPS' }
     @{ name = 'registry-credentials'; values = @{ SDF_EV2_NPM_REGISTRY = 'https://user:password@example.pkgs.visualstudio.com/Project/_packaging/feed/npm/registry/' }; pattern = 'without credentials' }
+    @{ name = 'direct-cross-org'; values = @{ SDF_EV2_NPM_REGISTRY = 'https://other.pkgs.visualstudio.com/Project/_packaging/feed/npm/registry/' }; pattern = 'partner feed in the build organization' }
+    @{ name = 'direct-cross-org-modern'; values = @{ SDF_EV2_NPM_REGISTRY = 'https://pkgs.dev.azure.com/other/Project/_packaging/feed/npm/registry/' }; pattern = 'partner feed in the build organization' }
+    @{ name = 'malformed-feed-path'; values = @{ SDF_EV2_NPM_REGISTRY = 'https://pkgs.dev.azure.com/example/extra/Project/_packaging/feed/npm/registry/' }; pattern = 'partner feed in the build organization' }
+    @{ name = 'invalid-build-organization'; values = @{ SYSTEM_COLLECTIONURI = 'https://example.invalid/' }; pattern = 'Azure DevOps build organization' }
+    @{ name = 'http-build-organization'; values = @{ SYSTEM_COLLECTIONURI = 'http://dev.azure.com/example/' }; pattern = 'Azure DevOps build organization' }
     @{ name = 'invalid-location'; values = @{ SDF_EV2_LOCATION = 'West US 2' }; pattern = 'location' }
   )
   foreach ($test in $invalid) {
@@ -145,6 +162,32 @@ try {
     Invoke-Package $case Prepare 1 $test.pattern $test.values
   }
   Write-Host 'Passed: unresolved variables, mismatched subscriptions and unsafe registry configuration are rejected'
+
+  foreach ($registry in @(
+    'https://pkgs.dev.azure.com/EXAMPLE/Project/_packaging/feed/npm/registry/'
+    'https://pkgs.dev.azure.com/example/_packaging/feed/npm/registry/'
+    'https://example.pkgs.visualstudio.com/_packaging/feed/npm/registry/'
+  )) {
+    $case = New-Case ("same-org-" + [guid]::NewGuid().ToString('N'))
+    Invoke-Package $case Prepare 0 '' @{
+      SDF_EV2_NPM_REGISTRY = $registry
+      SYSTEM_COLLECTIONURI = 'https://example.visualstudio.com/'
+    }
+  }
+  Write-Host 'Passed: modern and legacy same-organization project and organization feed routes are accepted'
+
+  foreach ($credentialPath in @('.npmrc', '.git\config', '.env.production')) {
+    $case = New-Case ("credential-" + [guid]::NewGuid().ToString('N'))
+    Write-Fixture (Join-Path $case.CDNFeed "$version\$credentialPath") 'DO_NOT_UPLOAD'
+    Invoke-Package $case Prepare 1 'must not enter assets.zip'
+  }
+  $case = New-Case 'credentials-after-prepare'
+  Invoke-Package $case Prepare
+  Install-Fixture $case | Out-Null
+  Write-Fixture (Join-Path $case.CDNFeed "$version\js\.npmrc") 'DO_NOT_UPLOAD'
+  Invoke-Package $case Package 1 'must not enter assets.zip'
+  Assert (-not (Test-Path -LiteralPath (Join-Path $case.OutputDirectory 'SDF\UploadAssets\assets.zip'))) 'A rejected payload must not produce an asset ZIP.'
+  Write-Host 'Passed: build credentials are rejected before preparation and rechecked before packaging'
 
   $case = New-Case 'stable-version'
   Rename-Item -LiteralPath (Join-Path $case.CDNFeed $version) -NewName '2.60.0'

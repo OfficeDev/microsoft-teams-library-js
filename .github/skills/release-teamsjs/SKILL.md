@@ -487,11 +487,14 @@ extracting deployment credentials into a custom job. The npm stage remains an or
 Before npm publication, `verify-sdf-cdn.ps1` compares the live SDF bundle with the selected build's `CDNFeed` bundle.
 A successful EV2 task alone is not proof of an upload: the upload runtime can warn and skip a missing container.
 
-The official `main` build packages the pinned upload runtime and its production dependencies in
+The official `main` build packages `@1cdn/upload-assets-ev2` pinned exactly to `1.2.1` and its production dependencies in
 `upload-assets-tool.zip`, and the compiled CDN files separately in `assets.zip`. The latter has a `payload/` wrapper:
-the pinned runtime unwraps one directory, leaving `<beta>/js/...` intact. The uploaded files retain their versioned
-paths and `--overwrite=false`. Runtime dependencies are restored with npm's nested install strategy to preserve the
+`upload-config.json` selects that named root with `sourcePath: "payload"`. This matches the runtime's extraction
+contract, leaving `<beta>/js/...` intact. The uploaded files retain their versioned paths and `--overwrite=false`.
+Runtime dependencies are restored with npm's nested install strategy to preserve the
 tool's bundled dependency versions; conflicting flattened files fail packaging rather than silently replacing them.
+Payloads containing `.npmrc`, `.git`, or `.env` files fail packaging. The upload job timeout is explicitly 40 minutes,
+below the 45-minute shell limit so bootstrap has time to finish.
 Deployment JSON is generated in the build, so private Azure identifiers do not enter
 this public repository. The isolated package under `tools/releases/ev2` is deliberately excluded from pnpm workspace
 installs; only the internal packaging job restores it.
@@ -506,20 +509,28 @@ merging the cutover. Their values and ownership belong in the internal runbook, 
 | `sdfEv2ManagedIdentityResourceId` | Build | Full resource ID of the existing upload UAMI; its subscription and resource group define deployment scope |
 | `sdfEv2SubnetResourceId` | Build | ACI-delegated subnet with a NAT gateway, in that subscription and deployment region |
 | `sdfEv2Location` | Build | Azure location matching the subnet |
-| `sdfEv2NpmRegistry` | Build | Approved partner Azure Artifacts registry with access to the pinned upload runtime and dependencies |
+| `sdfEv2NpmRegistry` | Build | Approved partner Azure Artifacts registry in the build's organization, with access to the pinned upload runtime and dependencies |
 
-The build's identity needs package-read access through the approved feed path; developer access alone is not
-sufficient. The current authentication step has no cross-organization service connection. A direct
-cross-organization registry requires separately approved connection wiring before cutover.
+The build authenticates with `npmAuthenticate@0` against that same partner feed; it never authenticates directly
+to the upstream organization's registry. Packaging checks the feed organization against `System.CollectionUri`
+and rejects cross-organization registries. Before cutover, the feed owner must confirm the approved 1CDN upstream
+and source-view sharing, plus **Feed and Upstream Reader (Collaborator)** or higher for the actual project-scoped
+or collection-scoped build identity. Feed Reader alone works only after someone has saved that exact version in
+the feed; it cannot fetch a newly pinned version from the upstream. Developer access or a cached older version
+does not prove the official build has access. Keep the actual feed, locator, permissions and access-request details
+in the internal runbook; none are configured by this repository.
 
-Confirm the service's EV2 registration, deployment-principal permission to create ACI and attach the UAMI, and UAMI
-write permission on the existing SDF CDN container. Do not create replacement containers or identities just to
+Confirm the service's EV2 registration, deployment-principal permission to create ACI and attach the UAMI, and that
+the UAMI is in the SDF environment's tenant with Storage Blob Data Contributor on the existing SDF CDN container.
+Do not create replacement containers or identities just to
 complete the YAML. Missing configuration, a mismatched subscription, an incomplete runtime or an oversized shell ZIP
 fails packaging; there is no fallback to custom credentials.
 
 PR builds do not run the internal packaging job. Before accepting the migration, obtain a fresh official `main`
-build, inspect the complete generated service root and both ZIPs, and run a separately approved SDF rollout that
-actually publishes. Verify the EV2 execution and CDN content, then verify npm as above. Apply the migration to every
+build with a warning-free `OneCDN_EV2_Package` job, inspect the complete generated service root and both ZIPs, and
+confirm the named asset root matches `sourcePath` and preserves exactly the original versioned blob paths. Then run a
+separately approved SDF rollout that actually publishes. Verify the EV2 execution and CDN content, then verify npm as
+above. Apply the migration to every
 branch used to queue SDF and use newly built artifacts. Resolve the security work item only after successful rollout
 and compliance evidence; neither a merged PR nor a successful scheduled run that skipped publication is sufficient.
 

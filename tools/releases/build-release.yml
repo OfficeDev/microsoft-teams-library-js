@@ -134,6 +134,7 @@ extends:
                   SDF_EV2_SERVICE_GROUP: $(sdfEv2ServiceGroup)
                   SDF_EV2_LOCATION: $(sdfEv2Location)
                   SDF_EV2_NPM_REGISTRY: $(sdfEv2NpmRegistry)
+                  SYSTEM_COLLECTIONURI: $(System.CollectionUri)
               - task: UseNode@1
                 displayName: 'Use Node 24 for the EV2 upload runtime'
                 inputs:
