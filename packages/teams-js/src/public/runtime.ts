@@ -247,7 +247,18 @@ interface IRuntimeV4 extends IBaseRuntime {
     readonly calendar?: {};
     readonly call?: {};
     readonly chat?: {};
-    readonly clipboard?: {};
+    readonly clipboard?: {
+      /**
+       * Indicates host support for browser-native clipboard reads in the app frame.
+       * Permission APIs are gated separately by `permissions.clipboardRead`, which
+       * uses the `DevicePermission.ClipboardRead` wire value. The browser
+       * Permissions-Policy directive uses `clipboard-read`.
+       *
+       * This marker alone does not grant consent or change `clipboard.read()`,
+       * which continues to use the host-proxied path.
+       */
+      readonly native?: {};
+    };
     readonly contextualSearch?: {};
     readonly conversations?: {};
     readonly copilot?: {
