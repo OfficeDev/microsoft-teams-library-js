@@ -1,0 +1,55 @@
+parameters:
+  - name: target
+    type: string
+  - name: assetsArtifact
+    type: string
+  - name: outputArtifact
+    type: string
+  - name: settings
+    type: object
+
+steps:
+  - checkout: none
+  - download: current
+    artifact: ${{ parameters.assetsArtifact }}
+  - download: current
+    artifact: CdnEv2Inputs
+  - task: PowerShell@2
+    displayName: Prepare 1CDN EV2 configuration
+    inputs:
+      targetType: filePath
+      filePath: '$(Pipeline.Workspace)/CdnEv2Inputs/tools/releases/powershell-commands/package-cdn-ev2.ps1'
+      arguments: >-
+        -Mode Prepare
+        -Target "${{ parameters.target }}"
+        -AssetsDirectory "$(Pipeline.Workspace)/${{ parameters.assetsArtifact }}"
+        -ToolDirectory "$(Agent.TempDirectory)/teams-js-${{ parameters.outputArtifact }}"
+        -OutputDirectory "$(Build.ArtifactStagingDirectory)/${{ parameters.outputArtifact }}"
+      pwsh: true
+    env:
+      ${{ insert }}: ${{ parameters.settings }}
+      SYSTEM_COLLECTIONURI: $(System.CollectionUri)
+  - task: UseNode@1
+    displayName: Use Node 24 for the EV2 upload runtime
+    inputs:
+      version: 24.x
+  - task: npmAuthenticate@0
+    inputs:
+      workingFile: '$(Agent.TempDirectory)/teams-js-${{ parameters.outputArtifact }}/.npmrc'
+  - task: Npm@1
+    displayName: Restore the pinned EV2 upload runtime
+    inputs:
+      command: install
+      workingDir: '$(Agent.TempDirectory)/teams-js-${{ parameters.outputArtifact }}'
+  - task: PowerShell@2
+    displayName: Package the EV2 tool and CDN assets separately
+    inputs:
+      targetType: filePath
+      filePath: '$(Pipeline.Workspace)/CdnEv2Inputs/tools/releases/powershell-commands/package-cdn-ev2.ps1'
+      arguments: >-
+        -Mode Package
+        -Target "${{ parameters.target }}"
+        -AssetsDirectory "$(Pipeline.Workspace)/${{ parameters.assetsArtifact }}"
+        -ToolDirectory "$(Agent.TempDirectory)/teams-js-${{ parameters.outputArtifact }}"
+        -OutputDirectory "$(Build.ArtifactStagingDirectory)/${{ parameters.outputArtifact }}"
+      pwsh: true

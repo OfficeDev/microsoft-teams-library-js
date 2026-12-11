@@ -548,13 +548,35 @@ and compliance evidence; neither a merged PR nor a successful scheduled run that
 
 ## DDL (valid domains)
 
+The DDL pipeline uses the same Office governed EV2 workflow as the SDK releases, with production Lockbox and
+template-injected retention. It consumes `_expressv2_ddl/Prod/UploadValidDomains`, not the versioned SDK artifact.
+The shared packager preserves `validDomains/json/validDomains.json` and `--overwrite=true`, using the existing
+`prodEv2*` protected settings. Its rollout version has a `-ddl` suffix so it cannot collide with an SDK artifact from
+the same CI build. The shared build-step template is `tools/yaml-templates/package-cdn-ev2.yml`.
+Its Prepare step explicitly maps `SYSTEM_COLLECTIONURI: $(System.CollectionUri)` for both SDK and DDL, so the
+organization-local feed check does not depend on the agent's implicit environment variables. DDL accepts only the
+non-empty `json/validDomains.json` payload with a `validOrigins` array of strings (including an empty array);
+it rechecks the payload in both Prepare and Package. The asset ZIP contains exactly
+`payload/validDomains/json/validDomains.json`, with `sourcePath: "payload"` and an empty blob prefix. SDK uploads
+remain immutable; only DDL overwrites. DDL uses the same 40-minute upload timeout within its 45-minute shell.
+
+Official `main` and `release/*` builds now package DDL as well as their SDK payload; PR builds do neither.
+**Configure production deployment/feed settings before merging the DDL cutover, including for official `main`
+builds.** Authorize the governed-template resource through the approved process if required by the existing DDL
+pipeline. Use a fresh build containing `validDomains`, `CdnEv2Inputs` and `_expressv2_ddl`.
+Local fixtures and schema/preview checks do not prove that the approved partner feed can restore the actual
+`1.2.1` runtime. Before cutover, inspect both ZIPs from a warning-free official `OneCDN_EV2_DDL_Package` job,
+including the runtime archives and dependency closure, and confirm the exact unversioned blob path. An older
+runtime smoke test is not evidence for this pin.
+
 1. Confirm with the release owner that the valid-domains change must go live now, and which CI build contains it.
 2. **⛔ Gate 5:** queue the DDL release pipeline with that build. It overwrites the stored list and needs its own
-   Lockbox approval. Its Lockbox jobs are named `LockBoxApprovalReq` and `WaitForLockBoxApproval`, not Prod's names;
-   ask the approvers the same way as Prod step 8. A successful DDL run normally ends "partially succeeded".
+   production Lockbox approval; ask the approvers the same way as Prod step 8. Inspect the EV2 upload results, not
+   just the rollout status: a missing container can be reported as a warning/skip. Do not treat a skipped upload as
+   success. The old OneBranch job names and "partially succeeded" convention do not describe this migrated workflow.
 3. The upload only updates the origin copy. The list lives at a path with no version, and the CDN serves it with a
    one-year `Cache-Control: max-age`; on the last two DDL runs the edge did not refresh on its own. So right after every
-   DDL run whose upload task ("Push valid domains to M365 1CDN") succeeded, **⛔ Gate 7:** request the purge through the
+   DDL run whose EV2 upload actually succeeded, **⛔ Gate 7:** request the purge through the
    process in the internal runbook. That includes a run that ends red after the upload, since the new list may already
    be at the origin. In the request:
    - The content path is relative to the storage container: `teams-js/validDomains/json/validDomains.json`. Separate
@@ -562,8 +584,10 @@ and compliance evidence; neither a merged PR nor a successful scheduled run that
    - Keep the reason to one short, title-like line, under about 80 characters (the exact limit isn't documented). It
      becomes the title of a work item on the CDN side, and a longer reason once made a purge fail without any error.
    - A "submitted" confirmation does not mean the purge ran; no email or receipt arrives either way.
-4. Verify on `res.cdn.office.net` only, from a checkout of that build's commit: `check domains` passes when the live
-   list equals the source, and the `Last-Modified` header (`curl -sI <url>`) is at or after the run. Other CDN
+4. After the approved purge, verify on `res.cdn.office.net` only. Use the selected build's downloaded checker and
+   `check domains-artifact --file <downloaded-validDomains>/json/validDomains.json`, which needs no checkout.
+   Alternatively, `check domains` from a checkout of that exact build's commit compares with its source.
+   The check must pass, and the `Last-Modified` header (`curl -sI <url>`) must be at or after the run. Other CDN
    hostnames can refresh earlier or inconsistently, and the edge ignores cache-busting query strings, so neither proves
    anything. Budget hours, not minutes: if the list is still stale about 45 minutes after the request, ask the CDN team
    through the support contact in the internal runbook whether the request was picked up. Do not queue the DDL again to
@@ -572,6 +596,10 @@ and compliance evidence; neither a merged PR nor a successful scheduled run that
 5. Once the live list is verified, **⛔ Gate 6:** draft a short reply in the matching release announcement's thread
    saying which origins are now live, and a note to the partner who asked for them. A DDL push gets no announcement of
    its own.
+
+Unlike versioned SDK assets, DDL edge verification is deliberately manual **after the separately approved purge**,
+not an immediate automatic post-upload stage. Keep the migration work item open until both the real EV2 upload and
+the selected artifact's live CDN content have been confirmed.
 
 ## Checks
 

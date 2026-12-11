@@ -49,6 +49,18 @@ function New-Case([string]$name, [string]$payloadVersion = $version) {
   return $case
 }
 
+function New-DomainsCase([string]$name, [string]$json = '{"validOrigins":["teams.microsoft.com","*.example.com"]}') {
+  $directory = Join-Path $root $name
+  $case = @{
+    AssetsDirectory = Join-Path $directory 'validDomains'
+    ToolDirectory = Join-Path $directory 'tool'
+    OutputDirectory = Join-Path $directory 'output'
+  }
+  Write-Fixture (Join-Path $case.AssetsDirectory 'json\validDomains.json') $json
+  Write-Fixture (Join-Path $case.AssetsDirectory '_manifest\metadata.json') '{"not":"an asset"}'
+  return $case
+}
+
 function Invoke-Package($case, [string]$mode, [int]$expected = 0, [string]$pattern = '', [hashtable]$overrides = @{}, [string]$target = 'SDF') {
   foreach ($name in $settings.Keys) { [Environment]::SetEnvironmentVariable($name, $settings[$name]) }
   foreach ($name in $overrides.Keys) { [Environment]::SetEnvironmentVariable($name, $overrides[$name]) }
@@ -191,6 +203,86 @@ try {
   $case = New-Case 'prod-beta'
   Invoke-Package $case Prepare 1 'canonical stable' -target Prod
   Write-Host 'Passed: production uses isolated settings, immutable stable paths and the exact Prod runtime environment'
+
+  $case = New-DomainsCase 'ddl'
+  Invoke-Package $case Prepare -overrides $withoutSdf -target DDL
+  $ddlRoot = Join-Path $case.OutputDirectory 'Prod\UploadValidDomains'
+  $model = Get-Content -LiteralPath (Join-Path $ddlRoot 'ServiceModel.json') -Raw | ConvertFrom-Json
+  $parameters = Get-Content -LiteralPath (Join-Path $ddlRoot 'RolloutParameters.json') -Raw | ConvertFrom-Json
+  $spec = Get-Content -LiteralPath (Join-Path $ddlRoot 'RolloutSpec.json') -Raw | ConvertFrom-Json
+  Assert ($model.serviceMetadata.environment -ceq 'prod') 'DDL must deploy to production.'
+  Assert ($model.serviceMetadata.serviceGroup -ceq $settings.PROD_EV2_SERVICE_GROUP) 'DDL must use the approved production service group.'
+  Assert ($model.serviceResourceGroups[0].azureSubscriptionId -eq $otherSubscription) 'DDL used the wrong deployment subscription.'
+  Assert ($spec.orchestratedSteps[0].targetName -ceq 'deploy-valid-domains') 'DDL must not reuse the SDK resource name.'
+  Assert ((Get-Content -LiteralPath (Join-Path $ddlRoot 'version.txt') -Raw).Trim() -ceq '1.0.123-ddl') 'DDL and SDK artifact versions must be distinct.'
+  $launch = $parameters.shellExtensions[0].launch
+  Assert (($launch.environmentVariables | Where-Object name -eq 'ENVIRONMENT').value -ceq 'Prod') 'DDL must use the Prod runtime key.'
+  $jobTimeout = [int]($launch.environmentVariables | Where-Object name -eq 'UPLOAD_JOB_TIMEOUT_MINUTES').value
+  $shellTimeout = [Xml.XmlConvert]::ToTimeSpan($parameters.shellExtensions[0].properties.maxExecutionTime).TotalMinutes
+  Assert ($jobTimeout -eq 40 -and $shellTimeout -eq 45) 'DDL must leave five minutes for bootstrap within the shell timeout.'
+  Assert (($launch.environmentVariables | Where-Object name -eq 'ADDITIONAL_AZCOPY_ARGS').value -ceq
+    '--log-level=INFO --recursive --overwrite=true') 'DDL must retain its intentional overwrite semantics.'
+  Install-Fixture $case | Out-Null
+  Invoke-Package $case Package -target DDL
+  $assets = [IO.Compression.ZipFile]::OpenRead((Join-Path $ddlRoot 'assets.zip'))
+  $tool = [IO.Compression.ZipFile]::OpenRead((Join-Path $ddlRoot 'upload-assets-tool.zip'))
+  try {
+    Assert ($assets.Entries.Count -eq 1) 'Only the selected valid-domains JSON belongs in the DDL payload.'
+    Assert ((Read-ZipText $assets 'payload/validDomains/json/validDomains.json') -ceq
+      '{"validOrigins":["teams.microsoft.com","*.example.com"]}') 'DDL must preserve its exact bytes and unversioned path.'
+    $config = Read-ZipText $tool 'upload-config.json' | ConvertFrom-Json
+    Assert ($config.jobs.Count -eq 1 -and $config.jobs[0].containers -ceq 'teams-js') 'DDL must upload one job to the canonical container.'
+    $assetRoot = $config.jobs[0].sourcePath
+    Assert ($assetRoot -ceq 'payload' -and $config.jobs[0].blobPrefix -ceq '') 'DDL must select its named ZIP root without adding a prefix.'
+    $blobPaths = @($assets.Entries.FullName | ForEach-Object {
+      Assert ($_.StartsWith("$assetRoot/", [StringComparison]::Ordinal)) 'DDL assets must be under the selected named root.'
+      $_.Substring($assetRoot.Length + 1)
+    })
+    Assert ($blobPaths.Count -eq 1 -and $blobPaths[0] -ceq 'validDomains/json/validDomains.json') 'DDL must not duplicate or drop the validDomains prefix.'
+    Assert (-not ($tool.Entries.FullName -match '(^|/)\.npmrc$|^payload/|^validDomains/')) 'DDL assets or build credentials entered the shell ZIP.'
+  } finally { $assets.Dispose(); $tool.Dispose() }
+  foreach ($json in @('{}', '{"validOrigins":"example.com"}', '{"validOrigins":[5]}', '[]', 'null')) {
+    $case = New-DomainsCase ('ddl-invalid-' + [guid]::NewGuid().ToString('N')) $json
+    Invoke-Package $case Prepare 1 'validOrigins array' -target DDL
+  }
+  $case = New-DomainsCase 'ddl-extra-file'
+  Write-Fixture (Join-Path $case.AssetsDirectory 'json\unexpected.txt') 'do not publish'
+  Invoke-Package $case Prepare 1 'only its non-empty' -target DDL
+  $case = New-DomainsCase 'ddl-empty-list' '{"validOrigins":[]}'
+  Invoke-Package $case Prepare -target DDL
+  foreach ($name in $settings.Keys | Where-Object { $_ -like 'PROD_EV2_*' -or $_ -in @('BUILD_BUILDID', 'SYSTEM_COLLECTIONURI') }) {
+    $case = New-DomainsCase "ddl-missing-$name"
+    Invoke-Package $case Prepare 1 'Required configuration' @{ $name = $null } -target DDL
+  }
+  foreach ($failure in @('shape', 'extra-file', 'credentials')) {
+    $case = New-DomainsCase "ddl-after-prepare-$failure"
+    Invoke-Package $case Prepare -target DDL
+    Install-Fixture $case | Out-Null
+    switch ($failure) {
+      shape {
+        Write-Fixture (Join-Path $case.AssetsDirectory 'json\validDomains.json') '{"validOrigins":[5]}'
+        $pattern = 'validOrigins array'
+      }
+      extra-file {
+        Write-Fixture (Join-Path $case.AssetsDirectory 'json\unexpected.txt') 'DO_NOT_UPLOAD'
+        $pattern = 'only its non-empty'
+      }
+      credentials {
+        Write-Fixture (Join-Path $case.AssetsDirectory 'json\.npmrc') 'DO_NOT_UPLOAD'
+        $pattern = 'must not enter assets.zip'
+      }
+    }
+    Invoke-Package $case Package 1 $pattern -target DDL
+    Assert (-not (Test-Path -LiteralPath (Join-Path $case.OutputDirectory 'Prod\UploadValidDomains\assets.zip'))) 'Rejected DDL inputs must not produce an asset ZIP.'
+  }
+  if ($IsWindows) {
+    $case = New-DomainsCase 'ddl-linked-json'
+    $original = Join-Path (Split-Path -Parent $case.AssetsDirectory) 'original-json'
+    Move-Item -LiteralPath (Join-Path $case.AssetsDirectory 'json') -Destination $original
+    New-Item -ItemType Junction -Path (Join-Path $case.AssetsDirectory 'json') -Target $original | Out-Null
+    Invoke-Package $case Prepare 1 'regular directory' -target DDL
+  }
+  Write-Host 'Passed: DDL preserves production scope, overwrite=true, exact unversioned paths and JSON shape without SDK payloads'
 
   $invalid = @(
     @{ name = 'unresolved'; values = @{ SDF_EV2_SERVICE_GROUP = '$(sdfEv2ServiceGroup)' }; pattern = 'missing or unresolved' }

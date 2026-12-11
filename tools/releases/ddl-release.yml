@@ -1,50 +1,50 @@
 trigger: none
+pr: none
 resources:
   repositories:
-    - repository: GovernedTemplates
+    - repository: CustomPipelineTemplates
       type: git
-      name: OneBranch.Pipelines/GovernedTemplates
-      ref: refs/heads/main
+      name: 1ESPipelineTemplates/OfficePipelineTemplates
+      ref: refs/tags/release
   pipelines:
     - pipeline: microsoft-teams-library-js-pipeline
       source: 'microsoft-teams-library-js/M365 Platform/App SDK/OfficeDev.microsoft-teams-library-js'
       project: ISS
 extends:
-  template: v2/Microsoft.Official.yml@GovernedTemplates
+  template: v1/Office.Official.PipelineTemplate.yml@CustomPipelineTemplates
   parameters:
-    platform:
-      name: m365
-      workload: Substrate
-      serviceTreeId: $(serviceTreeId)
-      serviceGroupName: Platform
+    pool:
+      name: Azure-Pipelines-1ESPT-ExDShared
+      image: windows-latest
+      os: windows
+    serviceTreeId: $(serviceTreeId)
+    customBuildTags:
+      - ES365AIMigrationTooling-Release-MOBR
     stages:
       - stage: Prod_Lockbox_Approval_Deployment
         displayName: Lockbox Approval/Deployment
         dependsOn: []
-        variables:
-          stage_type: deployment
-          azure_subscription_ids: $(subscriptionId)
+        condition: and(succeeded(), or(eq(variables['Build.SourceBranch'], 'refs/heads/main'), startsWith(variables['Build.SourceBranch'], 'refs/heads/release/')))
+        templateContext:
+          cloud: Public
+          isProduction: true
+          approval:
+            workflow: lockbox
+            scope:
+              serviceGroupName: $(prodEv2ServiceGroup)
+              subscriptionIds:
+                - $(prodEv2DeploymentSubscriptionId)
         jobs:
           - job: Agent_job
-            condition: or(eq(variables['Build.SourceBranch'], 'refs/heads/main'), startsWith(variables['Build.SourceBranch'], 'refs/heads/release/'))
-            pool:
-              type: release
-            steps:
-              - download: microsoft-teams-library-js-pipeline
-              - task: prepare-deployment@1
-                displayName:
-                inputs:
-                  taskType: credentialFetchTaskAzureRM
-                  armserviceconnection: $(serviceConnectionId)
-                  subscriptionid: $(subscriptionId)
-              - task: NodeTool@0
-                displayName: Use Node 18.x
-                inputs:
-                  versionSpec: 18.x
-              - task: M365CdnAssetsUpload@3
-                displayName: Push valid domains to M365 1CDN (Prod)
-                inputs:
-                  SourcePath: $(PIPELINE.WORKSPACE)/microsoft-teams-library-js-pipeline/validDomains
-                  ConnectedServiceNameARM: $(serviceConnectionId)
-                  ContainerName: teams-js
-                  AdditionalArgumentsForBlobCopy: --log-level=INFO --recursive --overwrite=true
+            displayName: Upload valid domains through EV2
+            condition: and(succeeded(), or(eq(variables['Build.SourceBranch'], 'refs/heads/main'), startsWith(variables['Build.SourceBranch'], 'refs/heads/release/')))
+            templateContext:
+              type: releaseJob
+              workflow: m365-ev2-classic
+              inputs:
+                - input: pipelineArtifact
+                  pipeline: microsoft-teams-library-js-pipeline
+                  artifactName: _expressv2_ddl
+              ev2:
+                serviceRootPath: Prod/UploadValidDomains
+                rolloutSpecPath: RolloutSpec.json

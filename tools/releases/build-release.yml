@@ -118,58 +118,46 @@ extends:
                   targetPath: '$(Build.ArtifactStagingDirectory)\_expressv2'
                   artifactName: '_expressv2'
             steps:
-              - checkout: none
-              - download: current
-                artifact: CDNFeed
-              - download: current
-                artifact: CdnEv2Inputs
-              - task: PowerShell@2
-                displayName: 'Prepare SDK EV2 configuration'
-                inputs:
-                  targetType: filePath
-                  filePath: '$(Pipeline.Workspace)/CdnEv2Inputs/tools/releases/powershell-commands/package-cdn-ev2.ps1'
-                  arguments: >-
-                    -Mode Prepare
-                    -Target "$(cdnEv2Target)"
-                    -AssetsDirectory "$(Pipeline.Workspace)/CDNFeed"
-                    -ToolDirectory "$(Agent.TempDirectory)/teams-js-cdn-ev2"
-                    -OutputDirectory "$(Build.ArtifactStagingDirectory)/_expressv2"
-                  pwsh: true
-                env:
-                  SDF_EV2_DEPLOYMENT_SUBSCRIPTION_ID: $(sdfEv2DeploymentSubscriptionId)
-                  SDF_EV2_MANAGED_IDENTITY_RESOURCE_ID: $(sdfEv2ManagedIdentityResourceId)
-                  SDF_EV2_SUBNET_RESOURCE_ID: $(sdfEv2SubnetResourceId)
-                  SDF_EV2_SERVICE_GROUP: $(sdfEv2ServiceGroup)
-                  SDF_EV2_LOCATION: $(sdfEv2Location)
-                  SDF_EV2_NPM_REGISTRY: $(sdfEv2NpmRegistry)
-                  PROD_EV2_DEPLOYMENT_SUBSCRIPTION_ID: $(prodEv2DeploymentSubscriptionId)
-                  PROD_EV2_MANAGED_IDENTITY_RESOURCE_ID: $(prodEv2ManagedIdentityResourceId)
-                  PROD_EV2_SUBNET_RESOURCE_ID: $(prodEv2SubnetResourceId)
-                  PROD_EV2_SERVICE_GROUP: $(prodEv2ServiceGroup)
-                  PROD_EV2_LOCATION: $(prodEv2Location)
-                  PROD_EV2_NPM_REGISTRY: $(prodEv2NpmRegistry)
-                  SYSTEM_COLLECTIONURI: $(System.CollectionUri)
-              - task: UseNode@1
-                displayName: 'Use Node 24 for the EV2 upload runtime'
-                inputs:
-                  version: 24.x
-              - task: npmAuthenticate@0
-                inputs:
-                  workingFile: '$(Agent.TempDirectory)/teams-js-cdn-ev2/.npmrc'
-              - task: Npm@1
-                displayName: 'Restore the pinned EV2 upload runtime'
-                inputs:
-                  command: install
-                  workingDir: '$(Agent.TempDirectory)/teams-js-cdn-ev2'
-              - task: PowerShell@2
-                displayName: 'Package SDK EV2 tool and assets separately'
-                inputs:
-                  targetType: filePath
-                  filePath: '$(Pipeline.Workspace)/CdnEv2Inputs/tools/releases/powershell-commands/package-cdn-ev2.ps1'
-                  arguments: >-
-                    -Mode Package
-                    -Target "$(cdnEv2Target)"
-                    -AssetsDirectory "$(Pipeline.Workspace)/CDNFeed"
-                    -ToolDirectory "$(Agent.TempDirectory)/teams-js-cdn-ev2"
-                    -OutputDirectory "$(Build.ArtifactStagingDirectory)/_expressv2"
-                  pwsh: true
+              - template: tools/yaml-templates/package-cdn-ev2.yml@self
+                parameters:
+                  target: $(cdnEv2Target)
+                  assetsArtifact: CDNFeed
+                  outputArtifact: _expressv2
+                  settings:
+                    SDF_EV2_DEPLOYMENT_SUBSCRIPTION_ID: $(sdfEv2DeploymentSubscriptionId)
+                    SDF_EV2_MANAGED_IDENTITY_RESOURCE_ID: $(sdfEv2ManagedIdentityResourceId)
+                    SDF_EV2_SUBNET_RESOURCE_ID: $(sdfEv2SubnetResourceId)
+                    SDF_EV2_SERVICE_GROUP: $(sdfEv2ServiceGroup)
+                    SDF_EV2_LOCATION: $(sdfEv2Location)
+                    SDF_EV2_NPM_REGISTRY: $(sdfEv2NpmRegistry)
+                    PROD_EV2_DEPLOYMENT_SUBSCRIPTION_ID: $(prodEv2DeploymentSubscriptionId)
+                    PROD_EV2_MANAGED_IDENTITY_RESOURCE_ID: $(prodEv2ManagedIdentityResourceId)
+                    PROD_EV2_SUBNET_RESOURCE_ID: $(prodEv2SubnetResourceId)
+                    PROD_EV2_SERVICE_GROUP: $(prodEv2ServiceGroup)
+                    PROD_EV2_LOCATION: $(prodEv2Location)
+                    PROD_EV2_NPM_REGISTRY: $(prodEv2NpmRegistry)
+
+          - job: OneCDN_EV2_DDL_Package
+            displayName: Package production valid-domains assets for EV2
+            dependsOn: Build
+            condition: and(succeeded(), or(eq(variables['Build.SourceBranch'], 'refs/heads/main'), startsWith(variables['Build.SourceBranch'], 'refs/heads/release/')), ne(variables['Build.Reason'], 'PullRequest'))
+            templateContext:
+              outputs:
+                - output: pipelineArtifact
+                  displayName: Publish valid-domains EV2 service root
+                  condition: succeeded()
+                  targetPath: '$(Build.ArtifactStagingDirectory)\_expressv2_ddl'
+                  artifactName: _expressv2_ddl
+            steps:
+              - template: tools/yaml-templates/package-cdn-ev2.yml@self
+                parameters:
+                  target: DDL
+                  assetsArtifact: validDomains
+                  outputArtifact: _expressv2_ddl
+                  settings:
+                    PROD_EV2_DEPLOYMENT_SUBSCRIPTION_ID: $(prodEv2DeploymentSubscriptionId)
+                    PROD_EV2_MANAGED_IDENTITY_RESOURCE_ID: $(prodEv2ManagedIdentityResourceId)
+                    PROD_EV2_SUBNET_RESOURCE_ID: $(prodEv2SubnetResourceId)
+                    PROD_EV2_SERVICE_GROUP: $(prodEv2ServiceGroup)
+                    PROD_EV2_LOCATION: $(prodEv2Location)
+                    PROD_EV2_NPM_REGISTRY: $(prodEv2NpmRegistry)

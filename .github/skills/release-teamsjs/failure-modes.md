@@ -25,7 +25,8 @@ Each entry gives the symptom you see, the cause, and the fix. Recovery steps tha
   step runs the script from the selected CI build's `scripts` artifact, not from the queued branch. For Prod that is
   the build of a release branch cut after the fix; for SDF, a `main` build after it. With an older build the step
   also prints an SDF CDN link on Prod runs, so do not mistake it for the Prod URL.
-- **Not to confuse with:** a successful DDL run, which normally ends "partially succeeded".
+- **Not to confuse with:** legacy OneBranch DDL runs, which normally ended "partially succeeded". The migrated DDL
+  workflow uses governed EV2; inspect its actual upload result and complete the separate post-purge verification.
 
 ### Prod published with the wrong npm tag
 
@@ -163,17 +164,19 @@ Each entry gives the symptom you see, the cause, and the fix. Recovery steps tha
   before approval. A scheduled run's Lockbox request is raised for the identity Azure DevOps resolves as its
   requester, not a person who queued it; if that fails as not eligible, see the entry above.
 
-### An SDK build fails in EV2 configuration or packaging
+### A release artifact build fails in EV2 configuration or packaging
 
 - **Cause:** required protected deployment settings are absent or inconsistent, the approved package feed cannot
   restore the pinned upload runtime, the runtime/dependency archives are incomplete, or the shell ZIP exceeds the
   supported size. A pre-migration CI build also lacks `_expressv2` and `CdnEv2Inputs`. A stable payload cannot target
-  SDF, and a beta payload cannot target Prod.
+  SDF, and a beta payload cannot target Prod. DDL additionally needs `_expressv2_ddl` and its canonical
+  `json/validDomains.json` payload.
 - **Fix:** follow SKILL.md's SDK EV2 setup and cutover section and the internal runbook. Confirm the service-owned
   deployment subscription, existing UAMI, delegated subnet/NAT, EV2 registration, and approved feed access. Do not
   substitute the CDN storage subscription, enable `continueOnError`, remove the size/dependency checks, or restore
   custom credential extraction. Select a fresh successful official build of `main` for SDF or the exact
-  `release/<version>` branch for Prod after the fix.
+  `release/<version>` branch for Prod after the fix. DDL packaging uses production settings even in a `main` build;
+  it must not fall back to the SDF identity or network.
   The runtime pin is exactly `1.2.1`; restore it from a partner feed in the build's organization using
   `npmAuthenticate@0`, not a direct cross-organization registry. For a first-use `E404`, have the feed owner confirm
   the approved upstream and source-view sharing, and Collaborator-or-higher access for the actual build identity.
@@ -190,6 +193,14 @@ Each entry gives the symptom you see, the cause, and the fix. Recovery steps tha
   grants through the internal process; do not assume a green rollout proves that every upload happened. Once the
   selected build's bundle is verified at the corresponding CDN, retry only the failed npm stage with approval, then perform the
   normal end-to-end publication checks. Do not disable the verification step.
+
+### DDL uploaded successfully but artifact verification still reports the old list
+
+- **Cause:** the unversioned list has a one-year CDN cache lifetime. An origin upload does not refresh the edge;
+  the approved purge and propagation are separate operations.
+- **Fix:** follow the DDL purge process in SKILL.md, then run `check domains-artifact --file <selected-build-file>`.
+  Keep using the original build's artifact. Do not rerun the upload or use a different CDN hostname/cache-busting
+  query to manufacture a passing result. A green EV2 job alone is not enough to accept or close the migration.
 
 ## Branches and versions
 
