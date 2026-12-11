@@ -453,7 +453,9 @@ run, do step 5. To publish another build or outside the schedule, queue the pipe
 never skipped.
 
 1. Pre-flight as in step 1. Apply the skip rule; in a Prod week there is no beta.
-2. Pick the latest successful non-PR CI build of `main`; both of its jobs must be green. Its `CDNFeed` folder name is
+2. Pick the latest successful non-PR CI build of `main`; all jobs, including `OneCDN_EV2_Package`, must succeed.
+   The build must contain `SdfEv2Inputs` and `_expressv2/SDF/UploadAssets`, as well as `CDNFeed`, `NPMFeed` and
+   `scripts`. An older build cannot run the migrated SDF pipeline. Its `CDNFeed` folder name is
    the beta version. Checking it before queuing, or for a scheduled run before its Lockbox request is approved, is what
    stops an unexpected version from being published.
    - The beta must be newer than the current `latest`: `check beta-version --version "<beta>"` passes only when
@@ -475,6 +477,60 @@ never skipped.
    The npm publish task's log also shows the published version ("npm notice version"); it must match `<beta>`.
 
 No release branch, PR, GitHub release or announcement for a beta unless the internal runbook asks for one.
+
+### SDF EV2 setup and cutover
+
+The Lockbox stage uploads with `m365-ev2-classic`, using the service's user-assigned managed identity, rather than
+extracting deployment credentials into a custom job. The npm stage remains an ordinary non-production release job.
+Before npm publication, `verify-sdf-cdn.ps1` compares the live SDF bundle with the selected build's `CDNFeed` bundle.
+A successful EV2 task alone is not proof of an upload: the upload runtime can warn and skip a missing container.
+
+The official `main` build packages `@1cdn/upload-assets-ev2` pinned exactly to `1.2.1` and its production dependencies in
+`upload-assets-tool.zip`, and the compiled CDN files separately in `assets.zip`. The latter has a `payload/` wrapper:
+`upload-config.json` selects that named root with `sourcePath: "payload"`. This matches the runtime's extraction
+contract, leaving `<beta>/js/...` intact. The uploaded files retain their versioned paths and `--overwrite=false`.
+Runtime dependencies are restored with npm's nested install strategy to preserve the
+tool's bundled dependency versions; conflicting flattened files fail packaging rather than silently replacing them.
+Payloads containing `.npmrc`, `.git`, or `.env` files fail packaging. The upload job timeout is explicitly 40 minutes,
+below the 45-minute shell limit so bootstrap has time to finish.
+Deployment JSON is generated in the build, so private Azure identifiers do not enter
+this public repository. The isolated package under `tools/releases/ev2` is deliberately excluded from pnpm workspace
+installs; only the internal packaging job restores it.
+
+Configure these protected, non-queue-overridable pipeline variables through the approved internal process before
+merging the cutover. Their values and ownership belong in the internal runbook, not this repository:
+
+| Variable | Required on | Meaning |
+| --- | --- | --- |
+| `sdfEv2DeploymentSubscriptionId` | Build and SDF release | Service-owned subscription where EV2 creates its temporary container, not the CDN storage subscription |
+| `sdfEv2ServiceGroup` | Build and SDF release | Registered EV2 service group; must match the Lockbox approval scope |
+| `sdfEv2ManagedIdentityResourceId` | Build | Full resource ID of the existing upload UAMI; its subscription and resource group define deployment scope |
+| `sdfEv2SubnetResourceId` | Build | ACI-delegated subnet with a NAT gateway, in that subscription and deployment region |
+| `sdfEv2Location` | Build | Azure location matching the subnet |
+| `sdfEv2NpmRegistry` | Build | Approved partner Azure Artifacts registry in the build's organization, with access to the pinned upload runtime and dependencies |
+
+The build authenticates with `npmAuthenticate@0` against that same partner feed; it never authenticates directly
+to the upstream organization's registry. Packaging checks the feed organization against `System.CollectionUri`
+and rejects cross-organization registries. Before cutover, the feed owner must confirm the approved 1CDN upstream
+and source-view sharing, plus **Feed and Upstream Reader (Collaborator)** or higher for the actual project-scoped
+or collection-scoped build identity. Feed Reader alone works only after someone has saved that exact version in
+the feed; it cannot fetch a newly pinned version from the upstream. Developer access or a cached older version
+does not prove the official build has access. Keep the actual feed, locator, permissions and access-request details
+in the internal runbook; none are configured by this repository.
+
+Confirm the service's EV2 registration, deployment-principal permission to create ACI and attach the UAMI, and that
+the UAMI is in the SDF environment's tenant with Storage Blob Data Contributor on the existing SDF CDN container.
+Do not create replacement containers or identities just to
+complete the YAML. Missing configuration, a mismatched subscription, an incomplete runtime or an oversized shell ZIP
+fails packaging; there is no fallback to custom credentials.
+
+PR builds do not run the internal packaging job. Before accepting the migration, obtain a fresh official `main`
+build with a warning-free `OneCDN_EV2_Package` job, inspect the complete generated service root and both ZIPs, and
+confirm the named asset root matches `sourcePath` and preserves exactly the original versioned blob paths. Then run a
+separately approved SDF rollout that actually publishes. Verify the EV2 execution and CDN content, then verify npm as
+above. Apply the migration to every
+branch used to queue SDF and use newly built artifacts. Resolve the security work item only after successful rollout
+and compliance evidence; neither a merged PR nor a successful scheduled run that skipped publication is sufficient.
 
 ## DDL (valid domains)
 
@@ -546,7 +602,12 @@ request times out after 30 seconds.
 Exit codes: `0` passed, `1` a check failed, `2` usage error, `3` a source was unreachable or answered unexpectedly.
 Exit 3 is never success.
 
-Commands that read files (`carriers`, `artifact`, `domains`, `pipeline-config`, `consumed-changes`, and `published`
+`check cdn --version "<beta>" --environment sdf --file "<download>/CDNFeed/<beta>/js/MicrosoftTeams.min.js"` checks only
+CDN bytes against that artifact, without querying npm. The migrated SDF pipeline uses it before npm publication;
+`published` remains the end-to-end check afterward. The `pipeline-config` check also requires the declarative SDF EV2
+job, service-owned Lockbox scope, and a mandatory CDN verification step before npm.
+
+Commands that read checkout files (`carriers`, `artifact`, `domains`, `pipeline-config`, `consumed-changes`, and `published`
 without `--expected-sri`) check the git checkout you run them in (`git rev-parse --show-toplevel`), not the one the
 script lives in, so run them from the checkout you mean, such as the cleanup branch. Outside a checkout, or when a file
 is missing, they stop with exit 2.
