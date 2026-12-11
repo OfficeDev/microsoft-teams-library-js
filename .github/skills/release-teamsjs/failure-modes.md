@@ -174,6 +174,13 @@ Each entry gives the symptom you see, the cause, and the fix. Recovery steps tha
   substitute the CDN storage subscription, enable `continueOnError`, remove the size/dependency checks, or restore
   custom credential extraction. Select a fresh successful official build of `main` for SDF or the exact
   `release/<version>` branch for Prod after the fix.
+  The runtime pin is exactly `1.2.1`; restore it from a partner feed in the build's organization using
+  `npmAuthenticate@0`, not a direct cross-organization registry. For a first-use `E404`, have the feed owner confirm
+  the approved upstream and source-view sharing, and Collaborator-or-higher access for the actual build identity.
+  Feed Reader can consume saved versions but cannot fetch a new version from upstream. An `ETARGET` needs confirmation
+  that the exact pin is available, not a fallback to `latest`. Keep private feed configuration in the internal runbook.
+  The asset ZIP must have the named `payload/` root matching `sourcePath: "payload"`; otherwise uploaded URLs can
+  gain or lose a directory. Reject build credentials in assets rather than filtering them silently.
 
 ### EV2 succeeds but an SDK release stops before publishing to npm
 

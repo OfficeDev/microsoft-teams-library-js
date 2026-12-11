@@ -493,11 +493,14 @@ The official `main` build prepares SDF beta assets; `release/*` builds prepare s
 run this packaging job. The target is selected from the source branch, not a queue-time parameter, and the packager
 rejects beta payloads for Prod and stable payloads for SDF. Both use `package-cdn-ev2.ps1` from the tracked
 `CdnEv2Inputs` artifact and publish `_expressv2/<SDF|Prod>/UploadAssets`.
-The build packages the pinned upload runtime and its production dependencies in
+The build packages `@1cdn/upload-assets-ev2` pinned exactly to `1.2.1` and its production dependencies in
 `upload-assets-tool.zip`, and the compiled CDN files separately in `assets.zip`. The latter has a `payload/` wrapper:
-the pinned runtime unwraps one directory, leaving `<beta>/js/...` intact. The uploaded files retain their versioned
-paths and `--overwrite=false`. Runtime dependencies are restored with npm's nested install strategy to preserve the
+`upload-config.json` selects that named root with `sourcePath: "payload"`. This matches the runtime's extraction
+contract, leaving `<version>/js/...` intact. The uploaded files retain their versioned paths and `--overwrite=false`.
+Runtime dependencies are restored with npm's nested install strategy to preserve the
 tool's bundled dependency versions; conflicting flattened files fail packaging rather than silently replacing them.
+Payloads containing `.npmrc`, `.git`, or `.env` files fail packaging. The upload job timeout is explicitly 40 minutes,
+below the 45-minute shell limit so bootstrap has time to finish.
 Deployment JSON is generated in the build, so private Azure identifiers do not enter
 this public repository. The isolated package under `tools/releases/ev2` is deliberately excluded from pnpm workspace
 installs; only the internal packaging job restores it.
@@ -512,25 +515,33 @@ merging the cutover. Their values and ownership belong in the internal runbook, 
 | `sdfEv2ManagedIdentityResourceId` | Build | Full resource ID of the existing upload UAMI; its subscription and resource group define deployment scope |
 | `sdfEv2SubnetResourceId` | Build | ACI-delegated subnet with a NAT gateway, in that subscription and deployment region |
 | `sdfEv2Location` | Build | Azure location matching the subnet |
-| `sdfEv2NpmRegistry` | Build | Approved partner Azure Artifacts registry with access to the pinned upload runtime and dependencies |
+| `sdfEv2NpmRegistry` | Build | Approved partner Azure Artifacts registry in the build's organization, with access to the pinned upload runtime and dependencies |
 | `prodEv2DeploymentSubscriptionId` | Build and Prod release | Service-owned production EV2 deployment subscription |
 | `prodEv2ServiceGroup` | Build and Prod release | Registered production EV2 service group, matching the Lockbox scope |
 | `prodEv2ManagedIdentityResourceId` | Build | Full resource ID of the existing production upload UAMI |
 | `prodEv2SubnetResourceId` | Build | Production ACI-delegated subnet with NAT in that subscription and region |
 | `prodEv2Location` | Build | Azure location matching the production subnet |
-| `prodEv2NpmRegistry` | Build | Approved partner feed readable by the official release-branch build |
+| `prodEv2NpmRegistry` | Build | Approved partner feed in the build's organization, readable by the official release-branch build |
 
-The build's identity needs package-read access through the approved feed path; developer access alone is not
-sufficient. The current authentication step has no cross-organization service connection. A direct
-cross-organization registry requires separately approved connection wiring before cutover.
+The build authenticates with `npmAuthenticate@0` against that same partner feed; it never authenticates directly
+to the upstream organization's registry. Packaging checks the feed organization against `System.CollectionUri`
+and rejects cross-organization registries. Before cutover, the feed owner must confirm the approved 1CDN upstream
+and source-view sharing, plus **Feed and Upstream Reader (Collaborator)** or higher for the actual project-scoped
+or collection-scoped build identity. Feed Reader alone works only after someone has saved that exact version in
+the feed; it cannot fetch a newly pinned version from the upstream. Developer access or a cached older version
+does not prove the official build has access. Keep the actual feed, locator, permissions and access-request details
+in the internal runbook; none are configured by this repository.
 
-Confirm the service's EV2 registration, deployment-principal permission to create ACI and attach the UAMI, and UAMI
-write permission on the existing CDN container for the selected environment. Do not create replacement containers or identities just to
+Confirm the service's EV2 registration, deployment-principal permission to create ACI and attach the UAMI, and that
+the UAMI is in the selected environment's tenant with Storage Blob Data Contributor on its existing CDN container.
+Do not create replacement containers or identities just to
 complete the YAML. Missing configuration, a mismatched subscription, an incomplete runtime or an oversized shell ZIP
 fails packaging; there is no fallback to custom credentials.
 
 Before accepting each migration, obtain a fresh official build of the appropriate branch, inspect its complete
-service root and both ZIPs, and run a separately approved rollout that actually publishes. Verify the EV2 execution
+service root and both ZIPs from a warning-free `OneCDN_EV2_Package` job, and confirm the named asset root matches
+`sourcePath` and preserves exactly the original versioned blob paths. Run a separately approved rollout that
+actually publishes. Verify the EV2 execution
 and CDN content, then verify npm as above. Apply the migration to every branch used to queue that release and use
 newly built artifacts. Resolve each security work item only after its own successful rollout
 and compliance evidence; neither a merged PR nor a successful scheduled run that skipped publication is sufficient.

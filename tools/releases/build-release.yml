@@ -148,6 +148,7 @@ extends:
                   PROD_EV2_SERVICE_GROUP: $(prodEv2ServiceGroup)
                   PROD_EV2_LOCATION: $(prodEv2Location)
                   PROD_EV2_NPM_REGISTRY: $(prodEv2NpmRegistry)
+                  SYSTEM_COLLECTIONURI: $(System.CollectionUri)
               - task: UseNode@1
                 displayName: 'Use Node 24 for the EV2 upload runtime'
                 inputs:
