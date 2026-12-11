@@ -1,0 +1,35 @@
+# Dependabot for TeamsJS: security updates only.
+#
+# open-pull-requests-limit: 0 turns off version-update PRs. Security updates have their
+# own limit and still open, grouped into one PR per ecosystem so a batch of alerts on
+# the same release doesn't become a pile of conflicting lockfile PRs.
+#
+# Dev-only transitive alerts that need a pnpm.overrides entry in package.json can't be
+# fixed by Dependabot; those still need a human PR.
+version: 2
+updates:
+  - package-ecosystem: npm
+    directory: /
+    schedule:
+      interval: weekly
+    open-pull-requests-limit: 0
+    labels:
+      - dependencies
+      - javascript
+    groups:
+      npm-security:
+        applies-to: security-updates
+        patterns:
+          - '*'
+  - package-ecosystem: nuget
+    directory: /apps/blazor-test-app
+    schedule:
+      interval: weekly
+    open-pull-requests-limit: 0
+    labels:
+      - dependencies
+    groups:
+      nuget-security:
+        applies-to: security-updates
+        patterns:
+          - '*'
