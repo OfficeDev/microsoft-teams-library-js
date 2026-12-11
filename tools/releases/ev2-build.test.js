@@ -67,7 +67,8 @@ describe('official EV2 artifact production', () => {
       steps.includes('$(Pipeline.Workspace)/CdnEv2Inputs/tools/releases/powershell-commands/package-cdn-ev2.ps1'),
     );
     assert.ok(steps.includes('$(Agent.TempDirectory)/teams-js-${{ parameters.outputArtifact }}'));
-    assert.match(steps, /env: \$\{\{ parameters.settings \}\}/);
+    assert.match(steps, /env:\n {6}\$\{\{ insert \}\}: \$\{\{ parameters.settings \}\}/);
+    assert.match(steps, /^ {6}SYSTEM_COLLECTIONURI: \$\(System.CollectionUri\)$/m);
     assert.doesNotMatch(steps, /targetType:\s*inline|Build\.SourcesDirectory|continueOnError:\s*true/i);
   });
 });

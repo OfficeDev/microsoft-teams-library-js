@@ -26,7 +26,9 @@ steps:
         -ToolDirectory "$(Agent.TempDirectory)/teams-js-${{ parameters.outputArtifact }}"
         -OutputDirectory "$(Build.ArtifactStagingDirectory)/${{ parameters.outputArtifact }}"
       pwsh: true
-    env: ${{ parameters.settings }}
+    env:
+      ${{ insert }}: ${{ parameters.settings }}
+      SYSTEM_COLLECTIONURI: $(System.CollectionUri)
   - task: UseNode@1
     displayName: Use Node 24 for the EV2 upload runtime
     inputs:

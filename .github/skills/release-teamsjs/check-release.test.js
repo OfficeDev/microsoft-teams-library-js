@@ -1055,6 +1055,17 @@ describe('check-release', () => {
       assert.ok(lines.some((line) => line.includes('cached copy')));
     });
 
+    it('requires the selected JSON content, not just the same set of origins', async () => {
+      for (const live of [
+        { validOrigins: [...DOMAINS.validOrigins].reverse() },
+        { validOrigins: [...DOMAINS.validOrigins, DOMAINS.validOrigins[0]] },
+        { ...DOMAINS, unexpected: true },
+      ]) {
+        const { fetchImpl } = fakeFetch({ [validDomainsUrl('prod')]: response(200, live) });
+        assert.equal(await runWith(['domains-artifact', '--file', writeArtifact()], fetchImpl), ExitCode.failed);
+      }
+    });
+
     it('does not report an unreachable CDN as success', async () => {
       assert.equal(await runWith(['domains-artifact', '--file', writeArtifact()]), ExitCode.unreachable);
     });

@@ -56,6 +56,12 @@ function Get-PayloadInfo {
     throw 'The CDN artifact must contain exactly one payload directory, apart from _manifest.'
   }
   $files = @(Get-RegularFiles $entries[0].FullName)
+  foreach ($file in $files) {
+    $relative = [IO.Path]::GetRelativePath($entries[0].FullName, $file.FullName).Replace('\', '/')
+    if ($relative -match '(^|/)(\.npmrc|\.git|\.env(?:\.[^/]+)?)(/|$)') {
+      throw 'CDN payload contains build configuration or credentials that must not enter assets.zip.'
+    }
+  }
   if ($Target -eq 'DDL') {
     $domainsFile = Join-Path $AssetsDirectory 'json\validDomains.json'
     if ($entries[0].Name -cne 'json' -or $files.Count -ne 1 -or
@@ -222,6 +228,7 @@ try {
     $serviceGroup = Require-Value "${prefix}_SERVICE_GROUP"
     $location = Require-Value "${prefix}_LOCATION"
     $registry = Require-Value "${prefix}_NPM_REGISTRY"
+    $collection = Require-Value 'SYSTEM_COLLECTIONURI'
     $buildId = Require-Value 'BUILD_BUILDID'
     $guid = [guid]::Empty
     if (-not [guid]::TryParseExact($subscription, 'D', [ref]$guid) -or $guid -eq [guid]::Empty) {
@@ -243,6 +250,22 @@ try {
         $location -cnotmatch '^[a-z][a-z0-9]+$' -or $buildId -notmatch '^[1-9][0-9]*$') {
       throw 'The EV2 service group, Azure location or build ID is invalid.'
     }
+    $collectionUri = $null
+    $organization = $null
+    if ([uri]::TryCreate($collection, [UriKind]::Absolute, [ref]$collectionUri) -and
+        $collectionUri.Scheme -eq 'https' -and $collectionUri.Port -eq 443 -and
+        -not $collectionUri.UserInfo -and -not $collectionUri.Query -and -not $collectionUri.Fragment) {
+      if ($collectionUri.Host -eq 'dev.azure.com' -and
+          $collectionUri.AbsolutePath -match '^/([a-zA-Z0-9-]+)/$') {
+        $organization = $Matches[1]
+      } elseif ($collectionUri.Host -match '^([a-zA-Z0-9-]+)\.visualstudio\.com$' -and
+          $collectionUri.AbsolutePath -eq '/') {
+        $organization = $Matches[1]
+      }
+    }
+    if (-not $organization) {
+      throw 'SYSTEM_COLLECTIONURI must identify the HTTPS Azure DevOps build organization.'
+    }
     $registryUri = $null
     if (-not [uri]::TryCreate($registry, [UriKind]::Absolute, [ref]$registryUri) -or
         $registryUri.Scheme -ne 'https' -or
@@ -251,6 +274,17 @@ try {
          $registryUri.Host -notmatch '^[a-zA-Z0-9-]+\.pkgs\.visualstudio\.com$') -or
         $registryUri.AbsolutePath -notmatch '/_packaging/[^/]+/npm/registry/$') {
       throw "${prefix}_NPM_REGISTRY must be an approved HTTPS Azure Artifacts npm registry without credentials."
+    }
+    $feedOrganization = $null
+    if ($registryUri.Host -eq 'pkgs.dev.azure.com' -and
+        $registryUri.AbsolutePath -match '^/([a-zA-Z0-9-]+)/(?:[^/]+/)?_packaging/[^/]+/npm/registry/$') {
+      $feedOrganization = $Matches[1]
+    } elseif ($registryUri.Host -match '^([a-zA-Z0-9-]+)\.pkgs\.visualstudio\.com$' -and
+        $registryUri.AbsolutePath -match '^/(?:[^/]+/)?_packaging/[^/]+/npm/registry/$') {
+      $feedOrganization = $registryUri.Host.Split('.')[0]
+    }
+    if (-not $feedOrganization -or $feedOrganization -ne $organization) {
+      throw 'The upload runtime must restore from a partner feed in the build organization with the approved 1CDN upstream, not a direct cross-organization registry.'
     }
     New-EmptyDirectory $ToolDirectory
     New-EmptyDirectory $OutputDirectory
@@ -328,6 +362,7 @@ try {
             @{ name = 'USER_ASSIGNED_IDENTITY'; value = '__USER_ASSIGNED_IDENTITY__' }
             @{ name = 'ENVIRONMENT'; value = $environment }
             @{ name = 'ASSET_ZIP_ASSETS'; reference = @{ path = 'assets.zip' } }
+            @{ name = 'UPLOAD_JOB_TIMEOUT_MINUTES'; value = '40' }
             @{ name = 'ADDITIONAL_AZCOPY_ARGS'; value = $(if ($Target -eq 'DDL') {
               '--log-level=INFO --recursive --overwrite=true'
             } else { '--overwrite=false --log-level=INFO --recursive' }) }
@@ -399,14 +434,14 @@ try {
   Assert-ProductionDependencies $toolFiles
   $uploadConfig = Join-Path $ToolDirectory 'upload-config.json'
   Write-Json $uploadConfig @{ jobs = @(@{
-    name = "upload-teams-js-$($Target.ToLowerInvariant())"; containers = 'teams-js'; sourcePath = '.'; blobPrefix = ''
+    name = "upload-teams-js-$($Target.ToLowerInvariant())"; containers = 'teams-js'; sourcePath = 'payload'; blobPrefix = ''
   }) }
   Add-ZipFile $toolFiles 'upload-config.json' $uploadConfig
   $toolZip = Join-Path $serviceRoot 'upload-assets-tool.zip'
   Write-Zip $toolZip $toolFiles
   Assert-ShellPackageSize (Get-Item -LiteralPath $toolZip).Length
 
-  # One runtime unwrap must retain the SDK version or the unversioned validDomains directory.
+  # Match sourcePath to the named ZIP root to preserve versioned SDK and unversioned DDL paths.
   $assetFiles = [Collections.Generic.SortedDictionary[string,string]]::new([StringComparer]::Ordinal)
   foreach ($file in Get-RegularFiles $payload.root) {
     $relative = [IO.Path]::GetRelativePath($AssetsDirectory, $file.FullName).Replace('\', '/')
