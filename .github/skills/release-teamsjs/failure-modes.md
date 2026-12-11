@@ -163,15 +163,17 @@ Each entry gives the symptom you see, the cause, and the fix. Recovery steps tha
   before approval. A scheduled run's Lockbox request is raised for the identity Azure DevOps resolves as its
   requester, not a person who queued it; if that fails as not eligible, see the entry above.
 
-### The SDF build fails in EV2 configuration or packaging
+### An SDK build fails in EV2 configuration or packaging
 
 - **Cause:** required protected deployment settings are absent or inconsistent, the approved package feed cannot
   restore the pinned upload runtime, the runtime/dependency archives are incomplete, or the shell ZIP exceeds the
-  supported size. A pre-migration CI build also lacks `_expressv2` and `SdfEv2Inputs`.
-- **Fix:** follow SKILL.md's SDF EV2 setup and cutover section and the internal runbook. Confirm the service-owned
+  supported size. A pre-migration CI build also lacks `_expressv2` and `CdnEv2Inputs`. A stable payload cannot target
+  SDF, and a beta payload cannot target Prod.
+- **Fix:** follow SKILL.md's SDK EV2 setup and cutover section and the internal runbook. Confirm the service-owned
   deployment subscription, existing UAMI, delegated subnet/NAT, EV2 registration, and approved feed access. Do not
   substitute the CDN storage subscription, enable `continueOnError`, remove the size/dependency checks, or restore
-  custom credential extraction. Select a fresh successful official `main` build after the fix.
+  custom credential extraction. Select a fresh successful official build of `main` for SDF or the exact
+  `release/<version>` branch for Prod after the fix.
   The runtime pin is exactly `1.2.1`; restore it from a partner feed in the build's organization using
   `npmAuthenticate@0`, not a direct cross-organization registry. For a first-use `E404`, have the feed owner confirm
   the approved upstream and source-view sharing, and Collaborator-or-higher access for the actual build identity.
@@ -180,13 +182,13 @@ Each entry gives the symptom you see, the cause, and the fix. Recovery steps tha
   The asset ZIP must have the named `payload/` root matching `sourcePath: "payload"`; otherwise uploaded URLs can
   gain or lose a directory. Reject build credentials in assets rather than filtering them silently.
 
-### EV2 succeeds but SDF stops before publishing to npm
+### EV2 succeeds but an SDK release stops before publishing to npm
 
 - **Cause:** a missing 1CDN container can be reported by the runtime as a warning/skip, or the expected CDN bytes are
   absent, different, or temporarily unreachable. The explicit CDN verification blocks npm in all those cases.
 - **Fix:** inspect the EV2 rollout's upload results and actual CDN content. Check the existing container and UAMI
   grants through the internal process; do not assume a green rollout proves that every upload happened. Once the
-  selected build's bundle is verified at the SDF CDN, retry only the failed npm stage with approval, then perform the
+  selected build's bundle is verified at the corresponding CDN, retry only the failed npm stage with approval, then perform the
   normal end-to-end publication checks. Do not disable the verification step.
 
 ## Branches and versions

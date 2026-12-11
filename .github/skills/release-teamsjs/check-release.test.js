@@ -309,8 +309,18 @@ const SDF_CDN_VERIFICATION = [
   '                displayName: Verify SDF CDN content before npm publication',
   '                inputs:',
   '                  targetType: filePath',
-  "                  filePath: '$(Pipeline.Workspace)/SdfEv2Inputs/tools/releases/powershell-commands/verify-sdf-cdn.ps1'",
+  "                  filePath: '$(Pipeline.Workspace)/CdnEv2Inputs/tools/releases/powershell-commands/verify-cdn.ps1'",
+  '                  arguments: -Environment sdf -CDNFeed "$(Pipeline.Workspace)/CDNFeed"',
 ].join('\n');
+const PROD_EV2_APPROVAL = SDF_EV2_APPROVAL.replace('isProduction: false', 'isProduction: true').replaceAll(
+  'sdfEv2',
+  'prodEv2',
+);
+const PROD_EV2_JOB = SDF_EV2_JOB.replace('SDF/UploadAssets', 'Prod/UploadAssets');
+const PROD_CDN_VERIFICATION = SDF_CDN_VERIFICATION.replace('Verify SDF', 'Verify production').replace(
+  '-Environment sdf',
+  '-Environment prod',
+);
 function writePipelineConfig(
   root,
   {
@@ -335,12 +345,7 @@ function writePipelineConfig(
       `                inputs:`,
       `                  productstate: '${state}'`,
     ].join('\n');
-  // The 1CDN upload stays in the Lockbox stage; the npm publish runs in a stage that depends on it.
-  const lockboxJob = [
-    '          - job: Agent_job',
-    '            steps:',
-    '              - task: M365CdnAssetsUpload@3',
-  ].join('\n');
+  // Each EV2 upload stays behind Lockbox; npm runs in a separate dependent stage.
   const publishStage = (stage) =>
     [
       `      - stage: ${stage}`,
@@ -358,9 +363,11 @@ function writePipelineConfig(
       '      - stage: Prod_Lockbox_Approval_Deployment',
       '        displayName: Lockbox Approval/Deployment',
       lockboxDependsOn,
+      PROD_EV2_APPROVAL,
       '        jobs:',
-      lockboxJob,
+      PROD_EV2_JOB,
       publishStage('Prod_Npm_Publish'),
+      PROD_CDN_VERIFICATION,
       publish(prodTag, prodState),
     ].join('\n'),
   );
@@ -1287,6 +1294,61 @@ describe('check-release', () => {
   });
 
   describe('pipeline-config', () => {
+    for (const [name, change] of [
+      ['legacy workflow', (text) => text.replace('workflow: m365-ev2-classic', 'workflow: m365-custom')],
+      ['wrong artifact', (text) => text.replace('artifactName: _expressv2', 'artifactName: CDNFeed')],
+      [
+        'SDF service root',
+        (text) => text.replace('serviceRootPath: Prod/UploadAssets', 'serviceRootPath: SDF/UploadAssets'),
+      ],
+      ['non-production classification', (text) => text.replace('isProduction: true', 'isProduction: false')],
+      ['wrong approval scope', (text) => text.replace('$(prodEv2ServiceGroup)', 'Platform')],
+      [
+        'wrong deployment subscription',
+        (text) => text.replace('$(prodEv2DeploymentSubscriptionId)', '$(subscriptionId)'),
+      ],
+      ['approval bypass', (text) => text.replace('workflow: lockbox', 'workflow: test')],
+      ['missing CDN verification', (text) => text.replace(PROD_CDN_VERIFICATION, '')],
+      [
+        'ignored CDN verification failure',
+        (text) =>
+          text.replace(
+            PROD_CDN_VERIFICATION,
+            PROD_CDN_VERIFICATION.replace(
+              '                inputs:',
+              '                continueOnError: true\n                inputs:',
+            ),
+          ),
+      ],
+      ['legacy credential task', (text) => text + '\n              - task: prepare-deployment@1'],
+    ]) {
+      it(`fails when the Prod migration has ${name}`, async () => {
+        writePipelineConfig(root);
+        const file = path.join(root, 'tools/releases/prod-release.yml');
+        fs.writeFileSync(file, change(fs.readFileSync(file, 'utf8')));
+        assert.equal(await runWith(['pipeline-config']), ExitCode.failed, lines.join('\n'));
+        assert.ok(lines.some((line) => line.startsWith('FAIL tools/releases/prod-release.yml')));
+      });
+    }
+
+    it('accepts the production branch guard only when gated by successful dependencies', async () => {
+      writePipelineConfig(root);
+      const file = path.join(root, 'tools/releases/prod-release.yml');
+      const original = fs.readFileSync(file, 'utf8');
+      const guard =
+        "or(eq(variables['Build.SourceBranch'], 'refs/heads/main'), startsWith(variables['Build.SourceBranch'], 'refs/heads/release/'))";
+      fs.writeFileSync(
+        file,
+        original.replace('- job: Npm_publish', `- job: Npm_publish\n            condition: and(succeeded(), ${guard})`),
+      );
+      assert.equal(await runWith(['pipeline-config']), ExitCode.passed, lines.join('\n'));
+      fs.writeFileSync(
+        file,
+        original.replace('- job: Npm_publish', `- job: Npm_publish\n            condition: ${guard}`),
+      );
+      assert.equal(await runWith(['pipeline-config']), ExitCode.failed);
+    });
+
     for (const [name, change] of [
       ['legacy custom workflow', (text) => text.replace('workflow: m365-ev2-classic', 'workflow: m365-custom')],
       ['wrong EV2 artifact', (text) => text.replace('artifactName: _expressv2', 'artifactName: CDNFeed')],

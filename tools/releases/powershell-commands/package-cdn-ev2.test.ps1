@@ -2,9 +2,9 @@ $ErrorActionPreference = 'Stop'
 $shell = (Get-Process -Id $PID).Path
 $root = Join-Path ([IO.Path]::GetTempPath()) ('teams-js-ev2-tests-' + [guid]::NewGuid().ToString('N'))
 $inputRoot = Join-Path $root 'inputs'
-$script = Join-Path $inputRoot 'tools\releases\powershell-commands\package-sdf-ev2.ps1'
+$script = Join-Path $inputRoot 'tools\releases\powershell-commands\package-cdn-ev2.ps1'
 $manifest = Join-Path $inputRoot 'tools\releases\ev2\package.json'
-$source = Join-Path $PSScriptRoot 'package-sdf-ev2.ps1'
+$source = Join-Path $PSScriptRoot 'package-cdn-ev2.ps1'
 $version = '2.60.0-beta.1'
 $subscription = '11111111-1111-4111-8111-111111111111'
 $otherSubscription = '22222222-2222-4222-8222-222222222222'
@@ -15,6 +15,12 @@ $settings = @{
   SDF_EV2_SERVICE_GROUP = 'Example.TeamsJS.SDF'
   SDF_EV2_LOCATION = 'westus2'
   SDF_EV2_NPM_REGISTRY = 'https://example.pkgs.visualstudio.com/Project/_packaging/build/npm/registry/'
+  PROD_EV2_DEPLOYMENT_SUBSCRIPTION_ID = $otherSubscription
+  PROD_EV2_MANAGED_IDENTITY_RESOURCE_ID = "/subscriptions/$otherSubscription/resourceGroups/prod-rg/providers/Microsoft.ManagedIdentity/userAssignedIdentities/prod-uami"
+  PROD_EV2_SUBNET_RESOURCE_ID = "/subscriptions/$otherSubscription/resourceGroups/prod-rg/providers/Microsoft.Network/virtualNetworks/prod-vnet/subnets/prod-subnet"
+  PROD_EV2_SERVICE_GROUP = 'Example.TeamsJS.Prod'
+  PROD_EV2_LOCATION = 'westus'
+  PROD_EV2_NPM_REGISTRY = 'https://example.pkgs.visualstudio.com/Project/_packaging/prod-build/npm/registry/'
   SYSTEM_COLLECTIONURI = 'https://dev.azure.com/example/'
   BUILD_BUILDID = '123'
 }
@@ -30,23 +36,23 @@ function Write-Fixture([string]$file, [string]$text) {
   [IO.File]::WriteAllText($file, $text)
 }
 
-function New-Case([string]$name) {
+function New-Case([string]$name, [string]$payloadVersion = $version) {
   $directory = Join-Path $root $name
   $case = @{
-    CDNFeed = Join-Path $directory 'CDNFeed'
+    AssetsDirectory = Join-Path $directory 'CDNFeed'
     ToolDirectory = Join-Path $directory 'tool'
     OutputDirectory = Join-Path $directory 'output'
   }
-  Write-Fixture (Join-Path $case.CDNFeed "$version\js\MicrosoftTeams.min.js") 'console.log("bundle");'
-  Write-Fixture (Join-Path $case.CDNFeed "$version\js\MicrosoftTeams.min.js.map") '{"version":3}'
-  Write-Fixture (Join-Path $case.CDNFeed '_manifest\metadata.json') '{"not":"an asset"}'
+  Write-Fixture (Join-Path $case.AssetsDirectory "$payloadVersion\js\MicrosoftTeams.min.js") 'console.log("bundle");'
+  Write-Fixture (Join-Path $case.AssetsDirectory "$payloadVersion\js\MicrosoftTeams.min.js.map") '{"version":3}'
+  Write-Fixture (Join-Path $case.AssetsDirectory '_manifest\metadata.json') '{"not":"an asset"}'
   return $case
 }
 
-function Invoke-Package($case, [string]$mode, [int]$expected = 0, [string]$pattern = '', [hashtable]$overrides = @{}) {
+function Invoke-Package($case, [string]$mode, [int]$expected = 0, [string]$pattern = '', [hashtable]$overrides = @{}, [string]$target = 'SDF') {
   foreach ($name in $settings.Keys) { [Environment]::SetEnvironmentVariable($name, $settings[$name]) }
   foreach ($name in $overrides.Keys) { [Environment]::SetEnvironmentVariable($name, $overrides[$name]) }
-  $arguments = @('-NoProfile', '-File', $script, '-Mode', $mode)
+  $arguments = @('-NoProfile', '-File', $script, '-Mode', $mode, '-Target', $target)
   foreach ($name in $case.Keys) { $arguments += "-$name"; $arguments += $case[$name] }
   $output = & $shell @arguments 2>&1 | Out-String
   $code = $LASTEXITCODE
@@ -127,8 +133,8 @@ try {
       Assert ($_.StartsWith("$assetRoot/", [StringComparison]::Ordinal)) 'Every asset must be under the selected named root.'
       $_.Substring($assetRoot.Length + 1)
     })
-    $originalPaths = @(Get-ChildItem -LiteralPath (Join-Path $case.CDNFeed $version) -Recurse -File |
-      ForEach-Object { [IO.Path]::GetRelativePath($case.CDNFeed, $_.FullName).Replace('\', '/') })
+    $originalPaths = @(Get-ChildItem -LiteralPath (Join-Path $case.AssetsDirectory $version) -Recurse -File |
+      ForEach-Object { [IO.Path]::GetRelativePath($case.AssetsDirectory, $_.FullName).Replace('\', '/') })
     Assert (@(Compare-Object $originalPaths $blobPaths -CaseSensitive).Count -eq 0) 'The named-root contract must preserve exactly the original versioned CDN paths.'
     Assert ($null -ne $tool.GetEntry('node_modules/example-dependency/index.js')) 'Hoisted production dependencies were omitted.'
     Assert (-not ($tool.Entries.FullName -match '(^|/)\.npmrc$|^test-assets/|^payload/|^node_modules/@1cdn/upload-assets-ev2/')) 'Credentials, assets or a duplicate tool entered the shell ZIP.'
@@ -136,11 +142,55 @@ try {
   } finally { $assets.Dispose(); $tool.Dispose() }
   Write-Host 'Passed: complete artifact, identity/network wiring, dependency closure and versioned payload paths'
 
-  foreach ($name in $settings.Keys) {
+  foreach ($name in $settings.Keys | Where-Object { $_ -like 'SDF_EV2_*' -or $_ -in @('BUILD_BUILDID', 'SYSTEM_COLLECTIONURI') }) {
     $case = New-Case ("missing-$name")
     Invoke-Package $case Prepare 1 'Required configuration' @{ $name = $null }
   }
   Write-Host 'Passed: every required deployment input fails closed when absent'
+
+  $case = New-Case 'prod' '2.60.0'
+  $withoutSdf = @{}
+  foreach ($name in $settings.Keys | Where-Object { $_ -like 'SDF_EV2_*' }) { $withoutSdf[$name] = $null }
+  Invoke-Package $case Prepare -overrides $withoutSdf -target Prod
+  $prodRoot = Join-Path $case.OutputDirectory 'Prod\UploadAssets'
+  $model = Get-Content -LiteralPath (Join-Path $prodRoot 'ServiceModel.json') -Raw | ConvertFrom-Json
+  $parameters = Get-Content -LiteralPath (Join-Path $prodRoot 'RolloutParameters.json') -Raw | ConvertFrom-Json
+  $bindings = Get-Content -LiteralPath (Join-Path $prodRoot 'ScopeBindings.json') -Raw | ConvertFrom-Json
+  Assert ($model.serviceMetadata.environment -ceq 'prod') 'Wrong production service metadata environment.'
+  Assert ($model.serviceMetadata.serviceGroup -ceq $settings.PROD_EV2_SERVICE_GROUP) 'Production must use its own service group.'
+  Assert ($model.serviceResourceGroups[0].azureSubscriptionId -eq $otherSubscription) 'Production must not fall back to the SDF subscription.'
+  Assert ($model.serviceResourceGroups[0].azureResourceGroupName -ceq 'prod-rg') 'Wrong production deployment resource group.'
+  Assert ($bindings.scopeBindings[0].bindings[0].replaceWith -ceq $settings.PROD_EV2_MANAGED_IDENTITY_RESOURCE_ID) 'Wrong production identity.'
+  $launch = $parameters.shellExtensions[0].launch
+  Assert (($launch.environmentVariables | Where-Object name -eq 'ENVIRONMENT').value -ceq 'Prod') 'The pinned runtime uses the Prod environment key.'
+  $jobTimeout = [int]($launch.environmentVariables | Where-Object name -eq 'UPLOAD_JOB_TIMEOUT_MINUTES').value
+  $shellTimeout = [Xml.XmlConvert]::ToTimeSpan($parameters.shellExtensions[0].properties.maxExecutionTime).TotalMinutes
+  Assert ($jobTimeout -gt 0 -and $jobTimeout -lt $shellTimeout) 'Production uploads must leave time for bootstrap within the shell timeout.'
+  Assert (($launch.environmentVariables | Where-Object name -eq 'ADDITIONAL_AZCOPY_ARGS').value -ceq
+    '--overwrite=false --log-level=INFO --recursive') 'Production SDK uploads must remain immutable.'
+  Install-Fixture $case | Out-Null
+  Invoke-Package $case Package -target Prod
+  $assets = [IO.Compression.ZipFile]::OpenRead((Join-Path $prodRoot 'assets.zip'))
+  $tool = [IO.Compression.ZipFile]::OpenRead((Join-Path $prodRoot 'upload-assets-tool.zip'))
+  try {
+    Assert ($null -ne $assets.GetEntry('payload/2.60.0/js/MicrosoftTeams.min.js')) 'The stable version directory was lost.'
+    $config = Read-ZipText $tool 'upload-config.json' | ConvertFrom-Json
+    Assert ($config.jobs[0].sourcePath -ceq 'payload' -and $config.jobs[0].blobPrefix -ceq '') 'Production must select the named ZIP root without a blob prefix.'
+    $blobPaths = @($assets.Entries.FullName | ForEach-Object {
+      Assert ($_.StartsWith('payload/', [StringComparison]::Ordinal)) 'Every production asset must be under the selected named root.'
+      $_.Substring('payload/'.Length)
+    })
+    $originalPaths = @(Get-ChildItem -LiteralPath (Join-Path $case.AssetsDirectory '2.60.0') -Recurse -File |
+      ForEach-Object { [IO.Path]::GetRelativePath($case.AssetsDirectory, $_.FullName).Replace('\', '/') })
+    Assert (@(Compare-Object $originalPaths $blobPaths -CaseSensitive).Count -eq 0) 'Production packaging must preserve exactly the original stable CDN paths.'
+  } finally { $assets.Dispose(); $tool.Dispose() }
+  foreach ($name in $settings.Keys | Where-Object { $_ -like 'PROD_EV2_*' -or $_ -in @('BUILD_BUILDID', 'SYSTEM_COLLECTIONURI') }) {
+    $case = New-Case "prod-missing-$name" '2.60.0'
+    Invoke-Package $case Prepare 1 'Required configuration' @{ $name = $null } -target Prod
+  }
+  $case = New-Case 'prod-beta'
+  Invoke-Package $case Prepare 1 'canonical stable' -target Prod
+  Write-Host 'Passed: production uses isolated settings, immutable stable paths and the exact Prod runtime environment'
 
   $invalid = @(
     @{ name = 'unresolved'; values = @{ SDF_EV2_SERVICE_GROUP = '$(sdfEv2ServiceGroup)' }; pattern = 'missing or unresolved' }
@@ -160,6 +210,15 @@ try {
   foreach ($test in $invalid) {
     $case = New-Case $test.name
     Invoke-Package $case Prepare 1 $test.pattern $test.values
+    $prodValues = @{}
+    foreach ($name in $test.values.Keys) { $prodValues[$name.Replace('SDF_EV2_', 'PROD_EV2_')] = $test.values[$name] }
+    if ($test.name -eq 'wrong-identity-sub') {
+      $prodValues.PROD_EV2_MANAGED_IDENTITY_RESOURCE_ID = $settings.PROD_EV2_MANAGED_IDENTITY_RESOURCE_ID.Replace($otherSubscription, $subscription)
+    } elseif ($test.name -eq 'wrong-subnet-sub') {
+      $prodValues.PROD_EV2_SUBNET_RESOURCE_ID = $settings.PROD_EV2_SUBNET_RESOURCE_ID.Replace($otherSubscription, $subscription)
+    }
+    $case = New-Case "prod-$($test.name)" '2.60.0'
+    Invoke-Package $case Prepare 1 $test.pattern $prodValues -target Prod
   }
   Write-Host 'Passed: unresolved variables, mismatched subscriptions and unsafe registry configuration are rejected'
 
@@ -173,30 +232,38 @@ try {
       SDF_EV2_NPM_REGISTRY = $registry
       SYSTEM_COLLECTIONURI = 'https://example.visualstudio.com/'
     }
+    $case = New-Case ("prod-same-org-" + [guid]::NewGuid().ToString('N')) '2.60.0'
+    Invoke-Package $case Prepare 0 '' @{
+      PROD_EV2_NPM_REGISTRY = $registry
+      SYSTEM_COLLECTIONURI = 'https://example.visualstudio.com/'
+    } -target Prod
   }
   Write-Host 'Passed: modern and legacy same-organization project and organization feed routes are accepted'
 
-  foreach ($credentialPath in @('.npmrc', '.git\config', '.env.production')) {
-    $case = New-Case ("credential-" + [guid]::NewGuid().ToString('N'))
-    Write-Fixture (Join-Path $case.CDNFeed "$version\$credentialPath") 'DO_NOT_UPLOAD'
-    Invoke-Package $case Prepare 1 'must not enter assets.zip'
+  foreach ($target in @('SDF', 'Prod')) {
+    $payloadVersion = if ($target -eq 'SDF') { $version } else { '2.60.0' }
+    foreach ($credentialPath in @('.npmrc', '.git\config', '.env.production')) {
+      $case = New-Case ("credential-" + [guid]::NewGuid().ToString('N')) $payloadVersion
+      Write-Fixture (Join-Path $case.AssetsDirectory "$payloadVersion\$credentialPath") 'DO_NOT_UPLOAD'
+      Invoke-Package $case Prepare 1 'must not enter assets.zip' -target $target
+    }
+    $case = New-Case "$target-credentials-after-prepare" $payloadVersion
+    Invoke-Package $case Prepare -target $target
+    Install-Fixture $case | Out-Null
+    Write-Fixture (Join-Path $case.AssetsDirectory "$payloadVersion\js\.npmrc") 'DO_NOT_UPLOAD'
+    Invoke-Package $case Package 1 'must not enter assets.zip' -target $target
+    Assert (-not (Test-Path -LiteralPath (Join-Path $case.OutputDirectory "$target\UploadAssets\assets.zip"))) 'A rejected payload must not produce an asset ZIP.'
   }
-  $case = New-Case 'credentials-after-prepare'
-  Invoke-Package $case Prepare
-  Install-Fixture $case | Out-Null
-  Write-Fixture (Join-Path $case.CDNFeed "$version\js\.npmrc") 'DO_NOT_UPLOAD'
-  Invoke-Package $case Package 1 'must not enter assets.zip'
-  Assert (-not (Test-Path -LiteralPath (Join-Path $case.OutputDirectory 'SDF\UploadAssets\assets.zip'))) 'A rejected payload must not produce an asset ZIP.'
   Write-Host 'Passed: build credentials are rejected before preparation and rechecked before packaging'
 
   $case = New-Case 'stable-version'
-  Rename-Item -LiteralPath (Join-Path $case.CDNFeed $version) -NewName '2.60.0'
+  Rename-Item -LiteralPath (Join-Path $case.AssetsDirectory $version) -NewName '2.60.0'
   Invoke-Package $case Prepare 1 'canonical beta'
   $case = New-Case 'extra-version'
-  [IO.Directory]::CreateDirectory((Join-Path $case.CDNFeed '2.61.0-beta.1')) | Out-Null
+  [IO.Directory]::CreateDirectory((Join-Path $case.AssetsDirectory '2.61.0-beta.1')) | Out-Null
   Invoke-Package $case Prepare 1 'exactly one'
   $case = New-Case 'empty-bundle'
-  [IO.File]::WriteAllText((Join-Path $case.CDNFeed "$version\js\MicrosoftTeams.min.js"), '')
+  [IO.File]::WriteAllText((Join-Path $case.AssetsDirectory "$version\js\MicrosoftTeams.min.js"), '')
   Invoke-Package $case Prepare 1 'non-empty'
   $case = New-Case 'stale-output'
   Write-Fixture (Join-Path $case.OutputDirectory 'keep.txt') 'existing data'
@@ -215,9 +282,9 @@ try {
     Invoke-Package $case Prepare 1 'Refusing to overwrite'
     Assert (@(Get-ChildItem -LiteralPath $target -Force).Count -eq 0) 'A linked output directory was modified.'
     $case = New-Case 'linked-input'
-    $target = Join-Path (Split-Path -Parent $case.CDNFeed) 'original'
-    Move-Item -LiteralPath $case.CDNFeed -Destination $target
-    New-Item -ItemType Junction -Path $case.CDNFeed -Target $target | Out-Null
+    $target = Join-Path (Split-Path -Parent $case.AssetsDirectory) 'original'
+    Move-Item -LiteralPath $case.AssetsDirectory -Destination $target
+    New-Item -ItemType Junction -Path $case.AssetsDirectory -Target $target | Out-Null
     Invoke-Package $case Prepare 1 'not a link'
   }
   Write-Host 'Passed: unresolved paths and linked deployment directories are rejected'

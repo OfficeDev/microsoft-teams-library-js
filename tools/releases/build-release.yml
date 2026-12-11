@@ -94,19 +94,26 @@ extends:
                   artifactName: 'scripts'
 
                 - output: pipelineArtifact
-                  displayName: 'Publish SDF EV2 packaging and verification inputs'
-                  condition: and(succeeded(), eq(variables['Build.SourceBranch'], 'refs/heads/main'), ne(variables['Build.Reason'], 'PullRequest'))
-                  targetPath: '$(Build.ArtifactStagingDirectory)\SdfEv2Inputs'
-                  artifactName: 'SdfEv2Inputs'
+                  displayName: 'Publish CDN EV2 packaging and verification inputs'
+                  condition: and(succeeded(), or(eq(variables['Build.SourceBranch'], 'refs/heads/main'), startsWith(variables['Build.SourceBranch'], 'refs/heads/release/')), ne(variables['Build.Reason'], 'PullRequest'))
+                  targetPath: '$(Build.ArtifactStagingDirectory)\CdnEv2Inputs'
+                  artifactName: 'CdnEv2Inputs'
 
           - job: OneCDN_EV2_Package
-            displayName: 'Package SDF CDN assets for EV2'
+            displayName: 'Package SDK CDN assets for EV2'
             dependsOn: Build
-            condition: and(succeeded(), eq(variables['Build.SourceBranch'], 'refs/heads/main'), ne(variables['Build.Reason'], 'PullRequest'))
+            condition: and(succeeded(), or(eq(variables['Build.SourceBranch'], 'refs/heads/main'), startsWith(variables['Build.SourceBranch'], 'refs/heads/release/')), ne(variables['Build.Reason'], 'PullRequest'))
+            variables:
+              - name: cdnEv2Target
+                readonly: true
+                ${{ if eq(variables['Build.SourceBranch'], 'refs/heads/main') }}:
+                  value: SDF
+                ${{ else }}:
+                  value: Prod
             templateContext:
               outputs:
                 - output: pipelineArtifact
-                  displayName: 'Publish SDF EV2 service root'
+                  displayName: 'Publish SDK EV2 service root'
                   condition: succeeded()
                   targetPath: '$(Build.ArtifactStagingDirectory)\_expressv2'
                   artifactName: '_expressv2'
@@ -115,16 +122,17 @@ extends:
               - download: current
                 artifact: CDNFeed
               - download: current
-                artifact: SdfEv2Inputs
+                artifact: CdnEv2Inputs
               - task: PowerShell@2
-                displayName: 'Prepare SDF EV2 configuration'
+                displayName: 'Prepare SDK EV2 configuration'
                 inputs:
                   targetType: filePath
-                  filePath: '$(Pipeline.Workspace)/SdfEv2Inputs/tools/releases/powershell-commands/package-sdf-ev2.ps1'
+                  filePath: '$(Pipeline.Workspace)/CdnEv2Inputs/tools/releases/powershell-commands/package-cdn-ev2.ps1'
                   arguments: >-
                     -Mode Prepare
-                    -CDNFeed "$(Pipeline.Workspace)/CDNFeed"
-                    -ToolDirectory "$(Agent.TempDirectory)/teams-js-sdf-ev2"
+                    -Target "$(cdnEv2Target)"
+                    -AssetsDirectory "$(Pipeline.Workspace)/CDNFeed"
+                    -ToolDirectory "$(Agent.TempDirectory)/teams-js-cdn-ev2"
                     -OutputDirectory "$(Build.ArtifactStagingDirectory)/_expressv2"
                   pwsh: true
                 env:
@@ -134,6 +142,12 @@ extends:
                   SDF_EV2_SERVICE_GROUP: $(sdfEv2ServiceGroup)
                   SDF_EV2_LOCATION: $(sdfEv2Location)
                   SDF_EV2_NPM_REGISTRY: $(sdfEv2NpmRegistry)
+                  PROD_EV2_DEPLOYMENT_SUBSCRIPTION_ID: $(prodEv2DeploymentSubscriptionId)
+                  PROD_EV2_MANAGED_IDENTITY_RESOURCE_ID: $(prodEv2ManagedIdentityResourceId)
+                  PROD_EV2_SUBNET_RESOURCE_ID: $(prodEv2SubnetResourceId)
+                  PROD_EV2_SERVICE_GROUP: $(prodEv2ServiceGroup)
+                  PROD_EV2_LOCATION: $(prodEv2Location)
+                  PROD_EV2_NPM_REGISTRY: $(prodEv2NpmRegistry)
                   SYSTEM_COLLECTIONURI: $(System.CollectionUri)
               - task: UseNode@1
                 displayName: 'Use Node 24 for the EV2 upload runtime'
@@ -141,20 +155,21 @@ extends:
                   version: 24.x
               - task: npmAuthenticate@0
                 inputs:
-                  workingFile: '$(Agent.TempDirectory)/teams-js-sdf-ev2/.npmrc'
+                  workingFile: '$(Agent.TempDirectory)/teams-js-cdn-ev2/.npmrc'
               - task: Npm@1
                 displayName: 'Restore the pinned EV2 upload runtime'
                 inputs:
                   command: install
-                  workingDir: '$(Agent.TempDirectory)/teams-js-sdf-ev2'
+                  workingDir: '$(Agent.TempDirectory)/teams-js-cdn-ev2'
               - task: PowerShell@2
-                displayName: 'Package SDF EV2 tool and assets separately'
+                displayName: 'Package SDK EV2 tool and assets separately'
                 inputs:
                   targetType: filePath
-                  filePath: '$(Pipeline.Workspace)/SdfEv2Inputs/tools/releases/powershell-commands/package-sdf-ev2.ps1'
+                  filePath: '$(Pipeline.Workspace)/CdnEv2Inputs/tools/releases/powershell-commands/package-cdn-ev2.ps1'
                   arguments: >-
                     -Mode Package
-                    -CDNFeed "$(Pipeline.Workspace)/CDNFeed"
-                    -ToolDirectory "$(Agent.TempDirectory)/teams-js-sdf-ev2"
+                    -Target "$(cdnEv2Target)"
+                    -AssetsDirectory "$(Pipeline.Workspace)/CDNFeed"
+                    -ToolDirectory "$(Agent.TempDirectory)/teams-js-cdn-ev2"
                     -OutputDirectory "$(Build.ArtifactStagingDirectory)/_expressv2"
                   pwsh: true

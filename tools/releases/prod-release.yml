@@ -82,36 +82,23 @@ extends:
           approval:
             workflow: lockbox
             scope:
-              serviceGroupName: Platform
+              serviceGroupName: $(prodEv2ServiceGroup)
               subscriptionIds:
-                - $(subscriptionId)
+                - $(prodEv2DeploymentSubscriptionId)
         jobs:
-          # Still on the deprecated m365-custom workflow because the 1CDN upload uses Lockbox credentials; it moves to an
-          # Ev2 shell extension once that infrastructure exists. Everything else runs in Prod_Npm_Publish.
           - job: Agent_job
-            condition: or(eq(variables['Build.SourceBranch'], 'refs/heads/main'), startsWith(variables['Build.SourceBranch'], 'refs/heads/release/'))
+            displayName: Upload production CDN assets through EV2
+            condition: and(succeeded(), or(eq(variables['Build.SourceBranch'], 'refs/heads/main'), startsWith(variables['Build.SourceBranch'], 'refs/heads/release/')))
             templateContext:
               type: releaseJob
-              workflow: m365-custom
+              workflow: m365-ev2-classic
               inputs:
                 - input: pipelineArtifact
                   pipeline: microsoft-teams-library-js-pipeline
-                  artifactName: CDNFeed
-                  targetPath: $(System.DefaultWorkingDirectory)/microsoft-teams-library-js-pipeline/CDNFeed
-            steps:
-              - task: prepare-deployment@1
-                displayName: Prepare deployment
-                inputs:
-                  taskType: credentialFetchTaskAzureRM
-                  armserviceconnection: $(serviceConnectionId)
-                  subscriptionid: $(subscriptionId)
-              - task: M365CdnAssetsUpload@3
-                displayName: Push teams-js to M365 1CDN (Prod)
-                inputs:
-                  SourcePath: $(System.DefaultWorkingDirectory)/microsoft-teams-library-js-pipeline/CDNFeed/*
-                  ConnectedServiceNameARM: $(serviceConnectionId)
-                  ContainerName: teams-js
-                  AdditionalArgumentsForBlobCopy: --overwrite=false --log-level=INFO --recursive
+                  artifactName: _expressv2
+              ev2:
+                serviceRootPath: Prod/UploadAssets
+                rolloutSpecPath: RolloutSpec.json
       # The ESRP npm publish needs no Lockbox credentials, so it runs as a plain release job on the pipeline's pool
       # instead of the deprecated m365-custom workflow. Depending on the Lockbox stage keeps npm behind that approval.
       - stage: Prod_Npm_Publish
@@ -121,7 +108,7 @@ extends:
         jobs:
           - job: Npm_publish
             displayName: Publish to npm
-            condition: or(eq(variables['Build.SourceBranch'], 'refs/heads/main'), startsWith(variables['Build.SourceBranch'], 'refs/heads/release/'))
+            condition: and(succeeded(), or(eq(variables['Build.SourceBranch'], 'refs/heads/main'), startsWith(variables['Build.SourceBranch'], 'refs/heads/release/')))
             templateContext:
               type: releaseJob
               isProduction: true
@@ -138,11 +125,23 @@ extends:
                   pipeline: microsoft-teams-library-js-pipeline
                   artifactName: scripts
                   targetPath: $(System.DefaultWorkingDirectory)/microsoft-teams-library-js-pipeline/scripts
+                - input: pipelineArtifact
+                  pipeline: microsoft-teams-library-js-pipeline
+                  artifactName: CdnEv2Inputs
+                  targetPath: $(Pipeline.Workspace)/CdnEv2Inputs
             steps:
               - task: NodeTool@0
                 displayName: Use Node 18.x
                 inputs:
                   versionSpec: 18.x
+              - task: PowerShell@2
+                displayName: Verify production CDN content before npm publication
+                retryCountOnTaskFailure: 2
+                inputs:
+                  targetType: filePath
+                  filePath: '$(Pipeline.Workspace)/CdnEv2Inputs/tools/releases/powershell-commands/verify-cdn.ps1'
+                  arguments: -Environment prod -CDNFeed "$(System.DefaultWorkingDirectory)/microsoft-teams-library-js-pipeline/CDNFeed"
+                  pwsh: true
               - task: Npm@1
                 displayName: Build NPM package for release
                 inputs:
