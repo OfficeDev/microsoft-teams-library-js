@@ -1,0 +1,76 @@
+# Prepares the Copilot coding agent's environment before each agent session.
+# Copilot reads this file only from the default branch, and only honours the job named
+# `copilot-setup-steps` (steps, permissions, runs-on, services, snapshot, timeout-minutes).
+#
+# The repository's .npmrc sets no registry, so installs use public npm and need no credentials.
+# Mirrors the build and install steps in main.yml; the agent gets the built bundles because the
+# test apps import @microsoft/teams-js through its build output and the UMD export parity test reads
+# dist/umd. Lint, docs validation and size-limit are skipped here; the PR build still runs them.
+name: Copilot Setup Steps
+
+on:
+  workflow_dispatch:
+  push:
+    paths:
+      - .github/workflows/copilot-setup-steps.yml
+  pull_request:
+    paths:
+      - .github/workflows/copilot-setup-steps.yml
+
+permissions:
+  contents: read
+
+jobs:
+  # The job MUST be called `copilot-setup-steps` or Copilot will not pick it up.
+  copilot-setup-steps:
+    runs-on: ubuntu-latest
+    timeout-minutes: 30
+
+    permissions:
+      contents: read
+
+    steps:
+      - name: Checkout code
+        uses: actions/checkout@b4ffde65f46336ab88eb53be808477a3936bae11 # v4.1.1
+        with:
+          persist-credentials: false
+
+      # package.json engines.node is ">=18.0.0"; main.yml tests Node 18.x and 20.x.
+      - name: Set up Node.js 20
+        uses: actions/setup-node@60edb5dd545a775178f52524783378180af0d1f8 # v4.0.2
+        with:
+          node-version: 20.x
+
+      # package.json has no "packageManager" field; main.yml pins pnpm 9.15.9 (engines.pnpm is ">=9.15.9").
+      - name: Install pnpm
+        uses: pnpm/action-setup@a3252b78c470c02df07e9d59298aecedc3ccdd6d # v3
+        with:
+          version: 9.15.9
+          run_install: false
+
+      - name: Get pnpm store directory
+        id: pnpm-cache
+        shell: bash
+        run: |
+          echo "STORE_PATH=$(pnpm store path)" >> "$GITHUB_OUTPUT"
+
+      - name: Cache pnpm store
+        uses: actions/cache@0057852bfaa89a56745cba8c7296529d2fc39830 # v4
+        with:
+          path: ${{ steps.pnpm-cache.outputs.STORE_PATH }}
+          key: ${{ runner.os }}-pnpm-store-${{ hashFiles('**/pnpm-lock.yaml') }}
+          restore-keys: |
+            ${{ runner.os }}-pnpm-store-
+
+      # The agent never runs the Cypress or Playwright E2E suites (they run in the Azure DevOps PR pipeline).
+      - name: Install dependencies
+        env:
+          CYPRESS_INSTALL_BINARY: '0'
+          NEXT_TELEMETRY_DISABLED: '1'
+        run: pnpm install --frozen-lockfile
+
+      # Rollup and webpack bundles for teams-js: the test apps and umdExportParity.spec.ts need dist/.
+      - name: Build teams-js bundles
+        run: |
+          pnpm --filter @microsoft/teams-js build-rollup
+          pnpm --filter @microsoft/teams-js build-webpack
