@@ -34,8 +34,9 @@ extends:
       image: windows-latest
       os: windows
     serviceTreeId: $(serviceTreeId)
-    # Lets the Lockbox Approval Request job, or its stage, be rerun after a failed request. Without it a rerun fails with a
-    # payload hash mismatch. The person who reruns must be on the Torus team the request was raised for.
+    # Pins the template's current default, which lets the Lockbox Approval Request job, or its stage, be rerun after a
+    # failed request (with the flag off, a rerun fails with a payload hash mismatch), so a template change can't turn it
+    # off. The person who reruns must be on the Torus team the request was raised for.
     featureFlags:
       enableRerunReleaseJobs: true
     customBuildTags:
