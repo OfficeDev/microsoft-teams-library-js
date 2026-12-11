@@ -170,9 +170,10 @@ Each entry gives the symptom you see, the cause, and the fix. Recovery steps tha
 - **Cause:** a scheduled run asks Lockbox as a release service account, not a person. For a service account Lockbox
   needs M365 gating's pull request evidence for the CI build, and M365 gating doesn't collect it for repositories on
   github.com. Manual runs ask as the person who queued them and don't need that evidence.
-- **Fix:** do SDF steps 2 and 3 for the run's CI build, then rerun the "Lockbox Approval/Deployment" stage of the
-  same run as someone with active deploy eligibility. The rerun asks Lockbox as that person, and its approval works as
-  for a manual run. Or queue a manual run with the same build.
+- **Fix:** do SDF steps 2 and 3 for the run's CI build, then queue a manual run with the same build; that worked
+  for the Nov 25 beta. Rerunning the "Lockbox Approval/Deployment" stage of the same run as someone with active deploy
+  eligibility is expected to ask Lockbox as that person, but no rerun has confirmed it yet. If a rerun still asks as
+  the service account, queue the manual run.
 
 ## Branches and versions
 

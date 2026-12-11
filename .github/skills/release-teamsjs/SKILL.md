@@ -73,7 +73,8 @@ Every write is a gate:
 3. **Each PR** (prep, merge-back, downstream bumps): show title, base, head and body first.
 4. **GitHub release create or edit**, including setting it as Latest.
 5. **Each pipeline queue**: show the pipeline by role, the branch, the CI build it consumes and the version inside it.
-   A scheduled SDF run queues itself, so for it this gate moves to its Lockbox approval (see SDF beta).
+   A scheduled SDF run queues itself, so for it this gate moves to the manual run or Lockbox stage rerun that
+   finishes it (see SDF beta).
 6. **Any message** (Lockbox ask, review request, announcement). Release approval never authorizes a message. Each
    message needs its own approval of the exact text and destination, and a readback after it is sent. Test and dry
    runs are never announced.
@@ -450,11 +451,12 @@ between a Prod release and its merge-back can't see that release. The Prod-week 
 check before the Lockbox approval covers the rest. A scheduled run that is due to publish can't raise its own Lockbox
 request: it fails at "Lockbox Approval Request" (see failure-modes.md, "A scheduled SDF run fails its Lockbox
 request"). On Wednesdays, check the run; if it failed there, do steps 2 and 3 for the build the run consumes, then
-rerun its "Lockbox Approval/Deployment" stage yourself. The rerun raises the request as you, so Gate 5 applies to it,
-and if step 2 fails, don't rerun. The run's job summary lists the decision and its
-reasons, the CI build, a link to the changes since the last beta and the bundle SRI to compare with step 3. After the
-run, do step 5. To publish another build or outside the schedule, queue the pipeline manually as below; manual runs are
-never skipped.
+queue a manual run with that build (below); Gate 5 applies, and if step 2 fails, don't queue it. Rerunning the run's
+"Lockbox Approval/Deployment" stage yourself is expected to raise the request as you instead, but no rerun has
+confirmed that yet; if a rerun still asks as the service account, queue the manual run. The run's job summary lists
+the decision and its reasons, the CI build, a link to the changes since the last beta and the bundle SRI to compare
+with step 3. After the run, do step 5. To publish another build or outside the schedule, queue the pipeline manually
+as below; manual runs are never skipped.
 
 1. Pre-flight as in step 1. Apply the skip rule; in a Prod week there is no beta.
 2. Pick the latest successful non-PR CI build of `main`; both of its jobs must be green. Its `CDNFeed` folder name is
