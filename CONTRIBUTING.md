@@ -1,23 +1,52 @@
 # How to Contribute
 
-One of the best ways to contribute is to participate in discussions and discuss issues. You can also contribute by submitting pull requests with code changes.
+**How we ship.** Open an issue that says what you need and why, or go straight to a pull request for a small fix. A member of the team reviews it, the required checks run, and a code owner approves and merges it. Changes merged to `main` normally ship in a weekly beta and then the monthly release.
 
-## API Design Guidelines
+**Access.** Anyone can open issues and pull requests. Microsoft employees should get write access ([Access for Microsoft employees](#access-for-microsoft-employees)) and work from a branch in this repo, because pull requests from forks can't run all the required checks on their own ([Pull requests from forks](#pull-requests-from-forks)).
 
-Please review the [architectural guidelines](https://github.com/OfficeDev/microsoft-teams-library-js/wiki/Library-Architecture) when adding/changing functionality in the teams-js library.
+## Questions and Requests
 
-## General Contribution Guide
+- **Everyone:** open a [GitHub issue](https://github.com/OfficeDev/microsoft-teams-library-js/issues) for bugs, questions and feature requests.
+- **Microsoft employees:** post questions, feature requests and contribution proposals in the [MetaOS Hub SDK](https://teams.microsoft.com/l/channel/19%3a542c41bd1cf447ba9de5149a52842f2a%40thread.tacv2/MetaOS%2520Hub%2520SDK?groupId=1e1913ee-1d2b-4655-bcc3-dbfe7dc3c55e&tenantId=72f988bf-86f1-41af-91ab-2d7cd011db47) channel in Microsoft Teams. The link opens only for Microsoft accounts. Asking there rather than in a group chat or 1:1 means everyone can see the answer.
+- **What to include:** what you need and why, its priority (P1: blocks your release date, P2: needed this quarter, P3: nice to have), the date you need it by, and a contact. We reply within 1 business day and triage requests weekly.
+- **Security vulnerabilities:** follow [SECURITY.md](SECURITY.md), never a public issue.
 
-1. Unless it is a trivial change, make sure that there is a corresponding issue for your change first. If there is none, create one.
-2. If you would like to share code changes with our team please look at the [Contribution Guide for Users Without Write Access](#contribution-guide-for-users-without-write-access)
+## Access for Microsoft employees
 
-## Contribution Guide for Users with Write Access
+Write access comes from the [Teams Client SDK Contributors](https://github.com/orgs/OfficeDev/teams/teams-client-sdk-contributors) team. To join it:
 
-1. Clone this GitHub repository. If you are an internal Microsoft employee, see [here](#q-im-a-microsoft-employee-how-do-i-gain-write-access)
-2. Create a branch off the `main` branch in your cloned repository. Name it something that that makes sense, such as `issue-123` or `githubhandle-issue`. This makes it easy for everyone to figure out what the branch is used for. It also makes it easier to isolate your change from incoming changes from the upstream repo.
-3. Commit your changes.
-4. Run `pnpm changefile`, answer the following prompts, and push your changes to GitHub. **Important! Our pipeline checks will fail if you skip this step.** More on this below in our Change Log section.
-5. Create a [pull request against the `main` branch](https://docs.github.com/en/pull-requests/collaborating-with-pull-requests/proposing-changes-to-your-work-with-pull-requests). If you don't know what a pull request is read [this article](https://help.github.com/articles/using-pull-requests).
+1. **Use a standard GitHub.com account**, not an EMU account. EMU accounts can't join OfficeDev.
+2. **Link it to Microsoft** at [repos.opensource.microsoft.com/link](https://repos.opensource.microsoft.com/link).
+3. **Join OfficeDev** at [repos.opensource.microsoft.com/orgs/OfficeDev/join](https://repos.opensource.microsoft.com/orgs/OfficeDev/join).
+4. **Request the team** at [repos.opensource.microsoft.com/orgs/OfficeDev/teams/teams-client-sdk-contributors/join](https://repos.opensource.microsoft.com/orgs/OfficeDev/teams/teams-client-sdk-contributors/join), with a one-line reason. A team maintainer approves it. If nothing happens within 2 working days, ask in the MetaOS Hub SDK channel.
+
+If the GitHub team page shows you a 404, use the portal links above instead.
+
+## From issue to PR
+
+1. **Open an issue** unless it's a trivial change. Say what's wrong or what you need, why, and what done looks like. Before starting a feature or a substantial change, discuss it in the issue so it fits the product roadmap.
+2. **Read the [architectural guidelines](https://github.com/OfficeDev/microsoft-teams-library-js/wiki/Library-Architecture)** before adding or changing functionality in the teams-js library.
+3. **Write the PR** and link the issue with `Closes #<number>`.
+
+**Manual path.** A trivial fix or small change needs no issue: open a PR with green checks and a code-owner approval.
+
+## Your PR
+
+1. **Clone** this repository. Use Node 18 or later and pnpm 9.15.9 or later.
+2. **Build and test:** `pnpm install`, `pnpm build` and `pnpm test` from the repo root (see the [README](README.md#building-this-project)).
+3. **Add a change file:** run `pnpm changefile` from the repo root and commit what it creates. The pipeline checks fail without one when `packages/teams-js` changes; see [Change log using Beachball](#change-log-using-beachball).
+4. **Push a branch** named `users/<alias>/<short-description>` and open the PR against `main`. Fill in the [PR template](.github/pull_request_template.md), including how you tested it.
+5. **Security review.** If your change might need a security review, say so in the PR. Microsoft employees own getting it through their team's security process and adding the evidence to the PR; external contributors, ask a maintainer. Start early: a review found late blocks your PR and can block a release.
+
+### Pull requests from forks
+
+If you don't have write access, [fork](https://docs.github.com/en/pull-requests/collaborating-with-pull-requests/working-with-forks) the repo, push a branch to your fork and [open a pull request from it](https://docs.github.com/en/pull-requests/collaborating-with-pull-requests/proposing-changes-to-your-work-with-pull-requests/creating-a-pull-request-from-a-fork). What happens next:
+
+- **GitHub Actions** (build, unit tests, CodeQL) can wait until a maintainer approves the runs.
+- **The Azure DevOps check** (`OfficeDev.microsoft-teams-library-js-PR`) doesn't run on forks. Microsoft's build policy doesn't run unreviewed fork code on internal build infrastructure, and the pipeline needs internal resources. After reviewing the whole diff, a maintainer runs it on your exact commit from a branch in this repo, and the result shows on your PR.
+- **Every new push** (including Update branch) needs the checks run again and resets approvals, so batch your changes and say when the PR is ready.
+
+Microsoft employees: get write access ([above](#access-for-microsoft-employees)) and use a branch in this repo instead.
 
 ### Commits
 
@@ -42,11 +71,24 @@ times in N different commits. If there was some accidental reformatting or white
 changes during the course of your commits, please rebase them away before submitting
 the PR.
 
-## CHANGE LOG using Beachball
+## Checks, review and merge
+
+- **Required checks on `main`:** `build (18.x)` (GitHub Actions), `OfficeDev.microsoft-teams-library-js-PR` (Azure DevOps) and `license/cla`.
+- **Review:** approval from a code owner (`@OfficeDev/teams-client-sdk-approvers`), given after the last push.
+- **Up to date:** the branch must be up to date with `main` before it merges. Updating it counts as a push, so it needs the checks and approval again.
+- **Merge:** PRs merge by squash.
+
+## After merge
+
+- **Weekly beta:** the SDF beta publishes the latest `main` build to npm `beta` on Wednesdays at 18:00 UTC. It's skipped in the week of a production release, and when there's nothing new to publish.
+- **Monthly release:** production releases go out on the first Wednesday of the month to npm `latest` and the production CDN.
+- **Change log:** your change file becomes the [CHANGELOG](./packages/teams-js/CHANGELOG.md) entry for the next release.
+
+## Change log using Beachball
 
 [Beachball](https://microsoft.github.io/beachball/) is a semantic version bumper that also has an automated tool to ask contributors to log changes in a simple CLI manner.
 
-The TeamsJS Client library contains a [Change Log](./packages/teams-js/CHANGELOG.md) for substantial changes in the `<root>/packages/teams-js` directory. If you make any changes to the `<root>/packages/teams-js` directory (you can see the exception files and directories in [beachball.config.js](./beachball.config.js`)), you must run `pnpm changefile` from the monorepo root to generate change files.
+The TeamsJS Client library contains a [Change Log](./packages/teams-js/CHANGELOG.md) for substantial changes in the `<root>/packages/teams-js` directory. If you make any changes to the `<root>/packages/teams-js` directory (you can see the exception files and directories in [beachball.config.js](./beachball.config.js)), you must run `pnpm changefile` from the monorepo root to generate change files.
 
 Beachball generates JSON change files based on a few simple answers from you:
 
@@ -61,7 +103,7 @@ Beachball generates JSON change files based on a few simple answers from you:
   - Please use past tense (e.g., "Added comments to \`app.initialize\`")
   - Enclose function/interface/enum/etc. names in backticks
 
-And that's it! As easy as hitting 'enter' twice. Beachball will automatically commit the change file you've created. All you have to do is run `pnpm changefile` in the monorepo root to do the above change file generation as the last step in your branch to make sure your PR is ready for review. Our pipelines will check to see if you generated a change file and will fail if you forgot. If they do, please create the change file as per the steps listed and update the content accordingly.
+And that's it! As easy as hitting 'enter' twice. Commit the change file it creates. All you have to do is run `pnpm changefile` in the monorepo root to do the above change file generation as the last step in your branch to make sure your PR is ready for review. Our pipelines will check to see if you generated a change file and will fail if you forgot. If they do, please create the change file as per the steps listed and update the content accordingly.
 
 ## Contributor License
 
@@ -73,16 +115,6 @@ This project has adopted the [Microsoft Open Source Code of Conduct](https://ope
 
 ## Q & A
 
-### Q. I'm a Microsoft Employee, How Do I Gain Write Access?
-
-1. Use or create a corporate-linked GitHub account (if you already have a GitHub account associated with Microsoft, you can skip this step). This must be a standard GitHub.com account, not an EMU account.
-
-2. With your github account ready, visit https://repos.opensource.microsoft.com/ and follow the instructions to link it to Microsoft and join the Microsoft organization.
-
-3. Join the [OfficeDev](https://repos.opensource.microsoft.com/orgs/OfficeDev/join) organization
-
-4. Request to join the [Teams Client SDK Contributors](https://github.com/orgs/OfficeDev/teams/teams-client-sdk-contributors) organization
-
 ### Q. Can I have more than one change file in one PR?
 
 Each PR will not be able to have more than one change file. (e.g. A bug fix and a minor change should go through separate PRs.)
@@ -90,18 +122,3 @@ Each PR will not be able to have more than one change file. (e.g. A bug fix and 
 ### Q. I made new changes during my PR after I already generated the change file/I made a mistake while generating the change file! How can I edit it?
 
 You can manually edit the change file- it's actually just a JSON file. Locate your change file under the [change](./change) directory. If you're having trouble finding your change file, try searching the directory in your IDE for your change description or going through your branch's commit history for the change file you had committed.
-
-## Contribution Guide for Users without Write Access
-
-If you would like to share code changes with members of the team that have write access please do the following:
-
-1. Either add a code snippet to the issue that was created in the first step of the [General Contribution Guide](#general-contribution-guide) or fork the repository and make the necessary changes on your forked repository. If you go with the latter option please refer to the following steps:
-2. Create a [fork](https://docs.github.com/en/pull-requests/collaborating-with-pull-requests/working-with-forks) in GitHub.
-3. Create a branch off the `main` branch in your fork. Name it something that that makes sense, such as `issue-123` or `githubhandle-issue`. This makes it easy for everyone to figure out what the branch is used for. It also makes it easier to isolate your change from incoming changes from the upstream repo.
-4. Commit your changes. [Commits](#commits)
-5. Create a [pull request against the upstream's `main` branch](https://docs.github.com/en/pull-requests/collaborating-with-pull-requests/proposing-changes-to-your-work-with-pull-requests/creating-a-pull-request-from-a-fork). If you don't know what a pull request is read [this article](https://help.github.com/articles/using-pull-requests).
-6. Add a comment to the issue with a link to this pull request and an explanation of why this change is being made.
-7. Upon review, a member of our team with write access will open a new PR containing these changes that will run checks against it.
-8. Once these checks have successfully completed we will merge the code into the `main` branch and update the issue.
-
-Before submitting a feature or substantial code contribution please discuss it with the team and ensure it follows the product roadmap. You might also read these two blogs posts on contributing code: [Open Source Contribution Etiquette](http://tirania.org/blog/archive/2010/Dec-31.html) by Miguel de Icaza and [Don't "Push" Your Pull Requests](http://www.igvita.com/2011/12/19/dont-push-your-pull-requests/) by Ilya Grigorik.

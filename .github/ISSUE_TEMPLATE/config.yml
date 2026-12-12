@@ -1,0 +1,8 @@
+blank_issues_enabled: true
+contact_links:
+  - name: Security issue
+    url: https://github.com/OfficeDev/microsoft-teams-library-js/blob/main/SECURITY.md
+    about: Report security issues privately, as SECURITY.md describes. Don't open a public issue.
+  - name: Microsoft employees
+    url: https://github.com/OfficeDev/microsoft-teams-library-js/blob/main/CONTRIBUTING.md
+    about: Where to ask questions, request changes and get access to contribute.

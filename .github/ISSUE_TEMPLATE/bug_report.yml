@@ -1,0 +1,78 @@
+name: Bug report
+description: Something in TeamsJS doesn't work as documented in a host.
+body:
+  - type: markdown
+    attributes:
+      value: |
+        Thanks for reporting this. Please don't report security issues here; follow [SECURITY.md](https://github.com/OfficeDev/microsoft-teams-library-js/blob/main/SECURITY.md).
+        Microsoft employees: see [CONTRIBUTING.md](https://github.com/OfficeDev/microsoft-teams-library-js/blob/main/CONTRIBUTING.md) for where to ask questions and request changes.
+  - type: textarea
+    id: description
+    attributes:
+      label: What happened
+      description: What you saw, and what you expected instead.
+    validations:
+      required: true
+  - type: input
+    id: version
+    attributes:
+      label: TeamsJS version
+      placeholder: "2.60.0"
+    validations:
+      required: true
+  - type: dropdown
+    id: hosts
+    attributes:
+      label: Hosts where it happens
+      multiple: true
+      options:
+        - Teams desktop
+        - Teams web
+        - Teams iOS
+        - Teams Android
+        - Outlook desktop
+        - Outlook web
+        - Outlook iOS or Android
+        - Microsoft 365 app (web or desktop)
+        - Microsoft 365 app (iOS or Android)
+        - Other (say which in the steps)
+    validations:
+      required: true
+  - type: textarea
+    id: steps
+    attributes:
+      label: Steps to reproduce
+      description: The smallest set of steps, with the API call and the app manifest settings that matter.
+      placeholder: |
+        1.
+        2.
+        3.
+    validations:
+      required: true
+  - type: dropdown
+    id: impact
+    attributes:
+      label: Impact
+      description: How much this blocks you.
+      options:
+        - P1 - blocks our release date
+        - P2 - we need a fix this quarter
+        - P3 - nice to have
+    validations:
+      required: true
+  - type: input
+    id: needed-by
+    attributes:
+      label: Needed by
+      description: The date you need a fix by, if you have one.
+      placeholder: "2027-01-31"
+  - type: input
+    id: contact
+    attributes:
+      label: Contact
+      description: Who we should work with on your side, if not you.
+  - type: textarea
+    id: logs
+    attributes:
+      label: Logs, screenshots or a repro app
+      description: Remove tokens and personal data first.
