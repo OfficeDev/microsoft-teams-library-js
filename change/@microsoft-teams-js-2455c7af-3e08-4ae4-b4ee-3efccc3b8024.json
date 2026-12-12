@@ -1,0 +1,7 @@
+{
+  "type": "patch",
+  "comment": "Added `teams.sovcloud.fr` (Teams on Bleu, a National Partner Cloud) to the valid origins list.",
+  "packageName": "@microsoft/teams-js",
+  "email": "247394410+devi0042JD@users.noreply.github.com",
+  "dependentChangeType": "none"
+}
