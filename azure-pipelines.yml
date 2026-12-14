@@ -15,16 +15,21 @@ resources:
       type: git
       name: 1ESPipelineTemplates/OfficePipelineTemplates
       ref: refs/tags/release
+    # Hub SDK test hosts are checked out from their GitHub repositories (microsoft.ghe.com) through the ISS
+    # service connection below; the Azure DevOps copies under ISS no longer get changes.
     - repository: AppHostingSdk
-      type: git
-      name: ISS/metaos-hub-sdk
+      type: github
+      endpoint: microsoft.ghe.com_bic
+      name: bic/metaos-hub-sdk
       ref: $(AppHostLatestBranch)
     - repository: AndroidAppHostingSdk
-      type: git
-      name: ISS/metaos-hub-sdk-android
+      type: github
+      endpoint: microsoft.ghe.com_bic
+      name: bic/metaos-hub-sdk-android
     - repository: IOSAppHostingSdk
-      type: git
-      name: ISS/metaos-hub-sdk-ios
+      type: github
+      endpoint: microsoft.ghe.com_bic
+      name: bic/metaos-hub-sdk-ios
 
 extends:
   template: v1/Office.Unofficial.PipelineTemplate.yml@OfficePipelineTemplates
