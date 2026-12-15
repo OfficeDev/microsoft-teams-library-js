@@ -658,6 +658,14 @@ export interface Context {
    * This is only available in task modules launched from bot cards.
    */
   parentMessageId?: string;
+  
+  /**
+   * @deprecated
+   * Use {@link app.AppInfo.launchSource | app.Context.app.launchSource} instead.
+   *
+   * Host-provided launch source for telemetry; may be absent and is not stable across hosts or versions.
+   */
+  launchSource?: string;
 
   /**
    * @deprecated

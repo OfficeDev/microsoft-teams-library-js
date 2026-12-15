@@ -20,10 +20,19 @@ on:
   schedule:
     - cron: '0 2 * * 6'
 
+permissions:
+  contents: read
+
+# A new push to a pull request cancels its earlier run. Pushes and scheduled runs each get their own group, so none is cancelled.
+concurrency:
+  group: ${{ github.workflow }}-${{ github.event.pull_request.number || github.run_id }}
+  cancel-in-progress: ${{ github.event_name == 'pull_request' }}
+
 jobs:
   analyze:
     name: Analyze
     runs-on: ubuntu-latest
+    timeout-minutes: 30
     permissions:
       actions: read
       contents: read

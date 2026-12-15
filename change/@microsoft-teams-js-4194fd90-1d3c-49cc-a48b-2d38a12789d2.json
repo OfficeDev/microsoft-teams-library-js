@@ -1,0 +1,7 @@
+{
+  "type": "minor",
+  "comment": "Added optional `app.Context.app.launchSource` and preserved the legacy context launch source.",
+  "packageName": "@microsoft/teams-js",
+  "email": "felicityliu@microsoft.com_msteamsmdb",
+  "dependentChangeType": "patch"
+}
