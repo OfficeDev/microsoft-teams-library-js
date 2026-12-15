@@ -180,6 +180,22 @@ Each entry gives the symptom you see, the cause, and the fix. Recovery steps tha
   The asset ZIP must have the named `payload/` root matching `sourcePath: "payload"`; otherwise uploaded URLs can
   gain or lose a directory. Reject build credentials in assets rather than filtering them silently.
 
+### The SDF package is valid but manual EV2 migration acceptance is incomplete
+
+- **Cause:** JSON schemas and synthetic packaging tests do not verify deployed NAT, regional-mode UAMI configuration,
+  least-privilege RBAC, EV2 registration, official build policy compliance, or ESRP code signing. The current YAML
+  has no build-time ESRP signing integration. Official artifact publication, an SBOM, and `EsrpRelease@13` npm
+  distribution are not substitutes.
+- **Fix:** keep the cutover blocked and follow SKILL.md's manual-requirement and code-signing sections. Obtain the
+  approved signing account/connection, per-format profile/operation, certificate configuration and trust/coverage
+  verification before adding signing steps. Include the service-owned PowerShell and Node code consumed from
+  `SdfEv2Inputs` and `scripts`, supplier evidence for the sealed runtime, and an approved disposition for immutable SDK
+  bytes. Do not select sample credentials/profiles, accept unsigned or changed inputs, or label mocked verifier
+  responses as real signing. A partial verifier that breaks the shared official producer is not a completed signing
+  integration. Confirm the official non-production EV2 Test deployment scope separately; neither `TARGET_REGION` nor
+  a fixed deployment location proves regional identity configuration. Never broaden UAMI roles to Owner, User Access
+  Administrator, or Contributor at resource-group/subscription scope to get past a deployment failure.
+
 ### EV2 succeeds but SDF stops before publishing to npm
 
 - **Cause:** a missing 1CDN container can be reported by the runtime as a warning/skip, or the expected CDN bytes are

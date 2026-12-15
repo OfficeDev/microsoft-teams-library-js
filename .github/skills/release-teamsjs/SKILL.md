@@ -526,6 +526,64 @@ Do not create replacement containers or identities just to
 complete the YAML. Missing configuration, a mismatched subscription, an incomplete runtime or an oversized shell ZIP
 fails packaging; there is no fallback to custom credentials.
 
+#### Manual shell-extension requirements
+
+The manual EV2 shell-extension migration guide adds requirements beyond a schema-valid service root. Record the
+following evidence in the internal runbook before accepting the cutover; local packaging tests cannot establish it.
+
+| Requirement | Current wiring and remaining acceptance evidence |
+| --- | --- |
+| VNet/subnet with NAT gateway | Packaging requires a subnet resource ID in the deployment subscription and disables fallback locations. Verify the actual ACI delegation, NAT association, region, and permitted outbound access; validating an ARM ID does not inspect Azure configuration. |
+| Regional-mode managed identity with minimum roles | The shell attaches the supplied UAMI and deploys in one configured location. Verify the identity's regional-mode configuration and only the required upload grants. A fixed location is not proof of regional identity configuration. The uploader's optional `TARGET_REGION` selects destination accounts, not the identity mode. |
+| No broad UAMI grants | Review direct and inherited role assignments. The upload UAMI must not have Owner, User Access Administrator, or Contributor at resource-group or subscription scope. The rollout principal's deployment permissions are a separate concern. |
+| Official policy-compliant packaging build | The producer extends the Office Official 1ES template; it does not use a developer build for rollout inputs. Confirm the selected build's official provenance, SDL results, Product Catalog classification, branch policies, and MOBR policy checks. A successful template preview, build tag, or SBOM alone does not establish all of these. |
+| Build-time ESRP signing of PowerShell and other user code | **Not implemented by the current YAML; cutover is blocked.** The Official template's artifact handling and the release's `EsrpRelease@13` npm publication do not perform this build-time signing. Obtain the approved signing configuration and implement signing plus blocking integrity verification before treating the migration as ready. |
+
+Use the approved EV2 infrastructure for an official non-production SDF rollout (EV2 Test); do not infer suitability
+from an existing production subscription, or change the release's non-production classification to make it fit.
+Registration, service ownership, worker subscription, deployment scope, and protected build/release settings must
+be confirmed together before requesting a rollout.
+
+#### Code-signing boundary
+
+The build currently copies service-owned code unchanged into these artifacts:
+
+| Artifact | Code and subsequent execution |
+| --- | --- |
+| `SdfEv2Inputs` | `package-sdf-ev2.ps1` runs in the packaging job, before sealing the ZIPs. `verify-sdf-cdn.ps1` invokes `check-release.js` in the npm job before publication. The staged `tools/releases/ev2/package.json` is restore configuration, not a signature. |
+| `scripts` | `sdf-beta-schedule.js` runs before scheduled Lockbox requests; `view-published-packages-urls.ps1` runs after npm publication. The artifact also carries `add-npmrc-npmtoken.ps1`, although SDF does not invoke it. Inventory all staged code, not just the shell launch script. |
+| `upload-assets-tool.zip` | The restored vendor runtime supplies `scripts/bootstrap.ps1`, `scripts/run-upload-jobs.js`, `dist/index.js`, dependencies, and offline Node/AzCopy archives. Package-name/version and non-empty archive checks are not supplier code-signing evidence. |
+| `assets.zip` / `CDNFeed` / `NPMFeed` | The compiled SDK is consumer code, separate from the deployment tool. Any required signing or approved policy disposition must preserve the established bundle bytes, SRI, and versioned CDN paths. Do not append signatures to an already hashed SDK bundle. |
+
+The approved build-signing integration needs a service-authorized ESRP account/connection, signing profile and
+operation for each code format, required authentication/request-signing certificate configuration, and an approved
+trust policy for verification. The governed code-signing templates require those inputs; choosing an example profile
+or reusing npm publication credentials is not authorization. Keep concrete protected values in the internal runbook.
+Use the approved governed code-signing template backed by `EsrpCodeSigning@6` or newer, not the deprecated
+`1ES.Signing@1` task. The service's approved profile, connection, and certificate configuration are not established
+by this repository. Signing resources must not be available to PR or unapproved branch builds; exclude their
+references at template expansion, not just with a runtime task condition.
+
+The integration point for service-owned release scripts is after the copy steps in
+`tools/yaml-templates/build-test-publish.yml` and before the Build job's `templateContext.outputs` publishes
+`SdfEv2Inputs` and `scripts`. Sign the staged service code there, then verify the exact bytes that downstream jobs execute.
+For code covered by an approved signed catalog or container rather than an embedded signature, verify both the
+trusted signature and membership/hash coverage of every executed file; checking only the catalog's signature is
+insufficient. Obtain the corresponding supplier-signing and integrity evidence for vendor code and offline binaries.
+Copying, extracting, or sealing must preserve signed bytes and coverage; do not strip signatures or regenerate covered
+code afterward. A partial PowerShell-only verifier, simulated signature, success flag, or successful npm release does
+not satisfy this requirement. Do not substitute a permanently failing partial gate in the shared producer for a
+complete, approved SDF signing path.
+
+#### Release-only proof and approval checkpoint
+
+Keep the migration in draft until the signing integration and protected infrastructure/feed prerequisites are ready
+for review. Do not weaken branch or artifact gates to exercise it from a PR. After the reviewed changes merge, request
+approval for the exact official `main` commit/build that will restore the real `1.2.1` runtime and package the SDF
+service root; that build does not authorize an upload. Retain the actual ESRP signing and trust/coverage verification
+results alongside the original SDK SRI, artifact inventory, dependency closure, and final ZIP-size evidence.
+Synthetic fixtures and a successful build without that evidence are not release acceptance.
+
 PR builds do not run the internal packaging job. Before accepting the migration, obtain a fresh official `main`
 build with a warning-free `OneCDN_EV2_Package` job, inspect the complete generated service root and both ZIPs, and
 confirm the named asset root matches `sourcePath` and preserves exactly the original versioned blob paths. Then run a
@@ -533,6 +591,9 @@ separately approved SDF rollout that actually publishes. Verify the EV2 executio
 above. Apply the migration to every
 branch used to queue SDF and use newly built artifacts. Resolve the security work item only after successful rollout
 and compliance evidence; neither a merged PR nor a successful scheduled run that skipped publication is sufficient.
+The SDF rollout is a separate approval: identify the exact successful build, version, EV2 Test deployment scope, and
+immutable CDN/npm publication effects before queuing it, retain the existing Lockbox approval, and verify live CDN
+content before npm. No packaging preview or local test authorizes that publication.
 
 ## DDL (valid domains)
 
