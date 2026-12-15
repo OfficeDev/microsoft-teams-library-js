@@ -26,6 +26,8 @@ For more information about how to contribute to this repo, visit [this page](htt
 
 ### End-to-end tests added:
 
+> A PR written by an AI coding agent adds or updates matching end-to-end tests (`apps/teams-test-app/e2e-test-data`) for the behavior it changes.
+
 <Yes/No>
 
 ## Additional Requirements
