@@ -11,9 +11,18 @@ on:
   pull_request:
     branches: [main]
 
+permissions:
+  contents: read
+
+# A new push to a pull request cancels its earlier run. Pushes to main each get their own group, so none is cancelled.
+concurrency:
+  group: ${{ github.workflow }}-${{ github.event.pull_request.number || github.run_id }}
+  cancel-in-progress: ${{ github.event_name == 'pull_request' }}
+
 jobs:
   build:
     runs-on: ubuntu-latest
+    timeout-minutes: 30
 
     strategy:
       matrix:
@@ -70,6 +79,7 @@ jobs:
   release-tooling:
     name: Release tooling tests (Node ${{ matrix.node-version }})
     runs-on: windows-latest
+    timeout-minutes: 30
     permissions:
       contents: read
 
@@ -107,6 +117,7 @@ jobs:
     name: 'Publish Unit Tests Results'
     needs: build
     runs-on: ubuntu-latest
+    timeout-minutes: 30
     permissions:
       checks: write
       pull-requests: write

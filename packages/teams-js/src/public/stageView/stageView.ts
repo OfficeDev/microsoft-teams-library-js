@@ -13,9 +13,9 @@ import { runtime } from '../runtime';
 import * as self from './self';
 
 /**
- * v2 APIs telemetry file: All of APIs in this capability file should send out API version v2 ONLY
+ * API version v3 telemetry accounts for opening stage views from content and side panel contexts.
  */
-const stageViewTelemetryVersionNumber: ApiVersionNumber = ApiVersionNumber.V_2;
+const stageViewTelemetryVersionNumber: ApiVersionNumber = ApiVersionNumber.V_3;
 
 /**
  * Parameters to open a stage view.
@@ -84,14 +84,14 @@ export enum StageViewOpenMode {
 
 /**
  *
- * Opens a stage view to display a Teams application
+ * Opens a stage view to display a Teams application from content or side panel contexts.
  * @beta
  * @param stageViewParams - The parameters to pass into the stage view.
  * @returns Promise that resolves or rejects with an error once the stage view is closed.
  */
 export function open(stageViewParams: StageViewParams): Promise<void> {
   return new Promise((resolve) => {
-    ensureInitialized(runtime, FrameContexts.content);
+    ensureInitialized(runtime, FrameContexts.content, FrameContexts.sidePanel);
 
     if (!isSupported()) {
       throw errorNotSupportedOnPlatform;
