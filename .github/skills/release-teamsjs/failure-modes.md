@@ -170,10 +170,12 @@ Each entry gives the symptom you see, the cause, and the fix. Recovery steps tha
   doesn't collect that evidence for repositories on github.com, so the policy fails and Lockbox refuses the request
   ("Auto-trigger policy autotrigger-artifacts-pr-validation failed ... GithubRepoFound_AssociatedBuild"). The 1ES
   release gating docs say these policies run only for auto-triggered runs.
-- **Fix:** rerun the failed "Lockbox Approval/Deployment" stage of the same run, as someone with active deploy
-  eligibility. The 1ES docs give that as the mitigation: a stage rerun by a person isn't auto-triggered, so the
-  auto-trigger policies don't run, and the person who reran it becomes the requester. Queuing a manual run with the
-  same build (SDF steps 2 and 3 first) also works; it did for the Nov 25 and Dec 16 betas.
+- **Fix:** first do SDF steps 2 and 3 for the run's CI build: a stage rerun reuses the run's earlier skip decision, so
+  the live `beta-version` check must pass before either recovery path. Then rerun the failed "Lockbox
+  Approval/Deployment" stage of the same run, as someone with active deploy eligibility. The 1ES docs give that as the
+  mitigation: a stage rerun by a person isn't auto-triggered, so the auto-trigger policies don't run, and the person
+  who reran it becomes the requester. Queuing a manual run with the same build also works; it did for the Nov 25 and
+  Dec 16 betas.
 
 ## Branches and versions
 
