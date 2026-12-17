@@ -8,21 +8,28 @@ import { ApiWithTextInput } from './utils';
 
 const teamsTestTabURL = 'https://example.invalid/';
 
+// Only web URLs: a javascript: or data: URL typed into the input would run script in this page.
+const toWebUrl = (input: unknown): string => {
+  if (typeof input !== 'string') {
+    throw new Error('Input should be a string');
+  }
+  const { protocol } = new URL(input);
+  if (protocol !== 'https:' && protocol !== 'http:') {
+    throw new Error('Input should be an http or https URL');
+  }
+  return input;
+};
+
 const MoveToLink = (): ReactElement =>
   ApiWithTextInput<string>({
     name: 'moveToLink',
     title: 'Move to Link',
     onClick: {
       validateInput: (input) => {
-        if (typeof input !== 'string') {
-          throw new Error('Input should be a string');
-        }
-
-        // validate that input should also be a valid URL
-        new URL(input);
+        toWebUrl(input);
       },
       submit: async (input) => {
-        window.location.href = input;
+        window.location.href = toWebUrl(input);
         return Promise.resolve('Moved to new link');
       },
     },
@@ -35,15 +42,10 @@ const OpenLinkInNewWindow = (): ReactElement =>
     title: 'Open link in new window',
     onClick: {
       validateInput: (input) => {
-        if (typeof input !== 'string') {
-          throw new Error('Input should be a string');
-        }
-
-        // validate that input should also be a valid URL
-        new URL(input);
+        toWebUrl(input);
       },
       submit: async (input) => {
-        window.open(input);
+        window.open(toWebUrl(input));
         return Promise.resolve('Link opened');
       },
     },

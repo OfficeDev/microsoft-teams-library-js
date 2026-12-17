@@ -218,6 +218,12 @@ export interface AppInfo {
    * This is only available in task modules launched from bot cards.
    */
   parentMessageId?: string;
+  
+  /**
+   * Host-provided launch source for telemetry; may be absent and is not stable across hosts or versions.
+   * Treat values as case-insensitive and do not use them to gate runtime behavior.
+   */
+  launchSource?: string;
 
   /**
    * Where the user prefers the file to be opened from by default during file open
@@ -969,6 +975,7 @@ function transformLegacyContextToAppContext(legacyContext: LegacyContext): Conte
       osLocaleInfo: legacyContext.osLocaleInfo,
       messageId: legacyContext.messageId,
       parentMessageId: legacyContext.parentMessageId,
+      launchSource: legacyContext.launchSource,
       userClickTime: legacyContext.userClickTime,
       userClickTimeV2: legacyContext.userClickTimeV2,
       userFileOpenPreference: legacyContext.userFileOpenPreference,

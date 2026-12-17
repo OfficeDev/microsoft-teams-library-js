@@ -60,7 +60,7 @@ If you would like to locally generate reference documentation for TeamsJS v2, si
 
 # Contributing
 
-We strongly welcome and encourage contributions to this project. Please read the [contributor's guide](CONTRIBUTING.md) which contains important information.
+We strongly welcome and encourage contributions to this project. Please read the [contributor's guide](CONTRIBUTING.md) which contains important information. It also says where to ask questions and send requests: GitHub issues for everyone, and the MetaOS Hub SDK channel in Microsoft Teams for Microsoft employees.
 
 ---
 
