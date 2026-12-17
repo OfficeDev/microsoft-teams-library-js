@@ -167,13 +167,15 @@ Each entry gives the symptom you see, the cause, and the fix. Recovery steps tha
 - **Symptom:** a Wednesday run of the SDF pipeline passes its first stage and then fails at "Lockbox Approval
   Request" after several retries. The error names M365 gating's answer for the CI build: no policy ran because the
   repository is a GitHub repository, and the task could not find its `metadata`. Nothing was published.
-- **Cause:** a scheduled run asks Lockbox as a release service account, not a person. For a service account Lockbox
-  needs M365 gating's pull request evidence for the CI build, and M365 gating doesn't collect it for repositories on
-  github.com. Manual runs ask as the person who queued them and don't need that evidence.
-- **Fix:** do SDF steps 2 and 3 for the run's CI build, then queue a manual run with the same build; that worked
-  for the Nov 25 beta. Rerunning the "Lockbox Approval/Deployment" stage of the same run as someone with active deploy
-  eligibility is expected to ask Lockbox as that person, but no rerun has confirmed it yet. If a rerun still asks as
-  the service account, queue the manual run.
+- **Cause:** M365 release gating runs extra auto-trigger policies on a run that a schedule or a trigger started, and
+  one of them (`autotrigger-artifacts-pr-validation`) needs pull request evidence for the CI build. M365 gating
+  doesn't collect that evidence for repositories on github.com, so the policy fails and Lockbox refuses the request
+  ("Auto-trigger policy autotrigger-artifacts-pr-validation failed ... GithubRepoFound_AssociatedBuild"). The 1ES
+  release gating docs say these policies run only for auto-triggered runs.
+- **Fix:** rerun the failed "Lockbox Approval/Deployment" stage of the same run, as someone with active deploy
+  eligibility. The 1ES docs give that as the mitigation: a stage rerun by a person isn't auto-triggered, so the
+  auto-trigger policies don't run, and the person who reran it becomes the requester. Queuing a manual run with the
+  same build (SDF steps 2 and 3 first) also works; it did for the Nov 25 and Dec 16 betas.
 
 ## Branches and versions
 
