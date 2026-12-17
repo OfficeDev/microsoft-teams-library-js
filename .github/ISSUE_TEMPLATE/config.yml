@@ -3,6 +3,9 @@ contact_links:
   - name: Security issue
     url: https://github.com/OfficeDev/microsoft-teams-library-js/blob/main/SECURITY.md
     about: Report security issues privately, as SECURITY.md describes. Don't open a public issue.
-  - name: Microsoft employees
+  - name: How to contribute to TeamsJS
     url: https://github.com/OfficeDev/microsoft-teams-library-js/blob/main/CONTRIBUTING.md
-    about: Where to ask questions, request changes and get access to contribute.
+    about: Where to ask questions and request changes, getting access to contribute, and how an issue becomes a PR.
+  - name: Microsoft employees, ask in the MetaOS Hub SDK channel
+    url: https://teams.cloud.microsoft/l/channel/19%3A542c41bd1cf447ba9de5149a52842f2a%40thread.tacv2/MetaOS%20Hub%20SDK?groupId=1e1913ee-1d2b-4655-bcc3-dbfe7dc3c55e&tenantId=72f988bf-86f1-41af-91ab-2d7cd011db47
+    about: Questions, access problems and anything that isn't a bug or feature. Include the priority (P1, P2 or P3), the date you need it by and a contact. Opens only for Microsoft accounts.
