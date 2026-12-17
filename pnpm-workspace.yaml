@@ -1,4 +1,6 @@
-  packages: 
-    - 'apps/*'
-    - 'packages/*'
-    - 'tools/**/*'
+packages:
+  - 'apps/*'
+  - 'packages/*'
+  - 'tools/**/*'
+  # Restored separately by the internal release build, never by public workspace installs.
+  - '!tools/releases/ev2'
