@@ -1,0 +1,7 @@
+{
+  "type": "minor",
+  "comment": "Added the Project SDX origin to the valid origins list.",
+  "packageName": "@microsoft/teams-js",
+  "email": "136798198+abmumbar@users.noreply.github.com",
+  "dependentChangeType": "patch"
+}
