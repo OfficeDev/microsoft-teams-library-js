@@ -152,6 +152,11 @@ describe('validOrigins', () => {
       result = await validateOrigin(messageOrigin, disableCache);
       expect(result).toBe(true);
     });
+    it('validateOrigin returns true for the Teams origin of the Bleu National Partner Cloud', async () => {
+      const messageOrigin = new URL('https://teams.sovcloud.fr');
+      const result = await validateOrigin(messageOrigin, disableCache);
+      expect(result).toBe(true);
+    });
     it("validateOrigin returns true if the protocol of origin is 'http:' and specified in user-supplied list", async () => {
       /* eslint-disable-next-line @microsoft/sdl/no-insecure-url */ /* Intentionally using http here because of what it is testing */
       const messageOrigin = new URL('http://teams.microsoft.com');
