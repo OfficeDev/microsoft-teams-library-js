@@ -1,0 +1,8 @@
+{
+  "name": "teams-js-sdf-ev2-upload-tool",
+  "version": "1.0.0",
+  "private": true,
+  "dependencies": {
+    "@1cdn/upload-assets-ev2": "1.2.1"
+  }
+}

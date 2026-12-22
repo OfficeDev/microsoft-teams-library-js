@@ -281,6 +281,36 @@ const SDF_LOCKBOX_DEPENDS_ON = '        dependsOn: Check_Skip';
 const SDF_LOCKBOX_CONDITION =
   "        condition: and(succeeded(), or(ne(variables['Build.Reason'], 'Schedule'), " +
   "eq(dependencies.Check_Skip.outputs['Check.Decide.publish'], 'true')))";
+const SDF_EV2_APPROVAL = [
+  '        templateContext:',
+  '          isProduction: false',
+  '          approval:',
+  '            workflow: lockbox',
+  '            scope:',
+  '              serviceGroupName: $(sdfEv2ServiceGroup)',
+  '              subscriptionIds:',
+  '                - $(sdfEv2DeploymentSubscriptionId)',
+].join('\n');
+const SDF_EV2_JOB = [
+  '          - job: Agent_job',
+  '            templateContext:',
+  '              type: releaseJob',
+  '              workflow: m365-ev2-classic',
+  '              inputs:',
+  '                - input: pipelineArtifact',
+  '                  pipeline: microsoft-teams-library-js-pipeline',
+  '                  artifactName: _expressv2',
+  '              ev2:',
+  '                serviceRootPath: SDF/UploadAssets',
+  '                rolloutSpecPath: RolloutSpec.json',
+].join('\n');
+const SDF_CDN_VERIFICATION = [
+  '              - task: PowerShell@2',
+  '                displayName: Verify SDF CDN content before npm publication',
+  '                inputs:',
+  '                  targetType: filePath',
+  "                  filePath: '$(Pipeline.Workspace)/SdfEv2Inputs/tools/releases/powershell-commands/verify-sdf-cdn.ps1'",
+].join('\n');
 function writePipelineConfig(
   root,
   {
@@ -343,10 +373,12 @@ function writePipelineConfig(
       '        displayName: Lockbox Approval/Deployment',
       sdfLockboxDependsOn,
       sdfLockboxCondition,
+      SDF_EV2_APPROVAL,
       '        jobs:',
-      lockboxJob,
+      SDF_EV2_JOB,
       publishStage('Npm_Publish'),
       `              - task: AssetRetention@${retention}`,
+      SDF_CDN_VERIFICATION,
       publish('beta', 'Beta'),
     ].join('\n'),
   );
@@ -615,6 +647,40 @@ describe('check-release', () => {
         ExitCode.usage,
       );
       assert.equal(await runWith(['check-version', '--version', '2.59.0/../x']), ExitCode.usage);
+    });
+  });
+
+  describe('cdn', () => {
+    const version = '2.60.0-beta.1';
+    const argv = (file) => ['cdn', '--version', version, '--environment', 'sdf', '--file', file];
+
+    it('compares the selected artifact with the SDF CDN without querying npm', async () => {
+      const file = path.join(root, 'bundle.js');
+      fs.writeFileSync(file, BUNDLE);
+      const { fetchImpl, requested } = fakeFetch({ [cdnScriptUrl(version, 'sdf')]: response(200, BUNDLE) });
+      assert.equal(await runWith(argv(file), fetchImpl), ExitCode.passed, lines.join('\n'));
+      assert.deepEqual(requested, [cdnScriptUrl(version, 'sdf')]);
+    });
+
+    for (const [name, reply, expected] of [
+      ['different content', response(200, 'wrong bundle'), ExitCode.failed],
+      ['missing upload', response(404, BLOB_NOT_FOUND), ExitCode.failed],
+      ['proxy not-found response', response(404, HTML_404), ExitCode.unreachable],
+      ['service failure', response(503, 'unavailable'), ExitCode.unreachable],
+      ['network failure', new Error('timeout'), ExitCode.unreachable],
+    ]) {
+      it(`blocks publication for ${name}`, async () => {
+        const file = path.join(root, 'bundle.js');
+        fs.writeFileSync(file, BUNDLE);
+        const { fetchImpl } = fakeFetch({ [cdnScriptUrl(version, 'sdf')]: reply });
+        assert.equal(await runWith(argv(file), fetchImpl), expected, lines.join('\n'));
+      });
+    }
+
+    it('rejects an empty input without making a network request', async () => {
+      const file = path.join(root, 'bundle.js');
+      fs.writeFileSync(file, '');
+      assert.equal(await runWith(argv(file)), ExitCode.failed, lines.join('\n'));
     });
   });
 
@@ -1221,6 +1287,104 @@ describe('check-release', () => {
   });
 
   describe('pipeline-config', () => {
+    for (const [name, change] of [
+      ['legacy custom workflow', (text) => text.replace('workflow: m365-ev2-classic', 'workflow: m365-custom')],
+      ['wrong EV2 artifact', (text) => text.replace('artifactName: _expressv2', 'artifactName: CDNFeed')],
+      [
+        'wrong EV2 root',
+        (text) => text.replace('serviceRootPath: SDF/UploadAssets', 'serviceRootPath: Prod/UploadAssets'),
+      ],
+      [
+        'wrong rollout spec',
+        (text) => text.replace('rolloutSpecPath: RolloutSpec.json', 'rolloutSpecPath: Other.json'),
+      ],
+      [
+        'wrong artifact pipeline',
+        (text) => text.replace('pipeline: microsoft-teams-library-js-pipeline', 'pipeline: other'),
+      ],
+      ['missing EV2 context', (text) => text.replace(SDF_EV2_JOB, '          - job: Agent_job')],
+      [
+        'additional custom-pool job',
+        (text) =>
+          text.replace(
+            SDF_EV2_JOB,
+            SDF_EV2_JOB +
+              [
+                '',
+                '          - job: Another_upload',
+                '            templateContext:',
+                '              type: releaseJob',
+                '              workflow: m365-custom',
+              ].join('\n'),
+          ),
+      ],
+      ['legacy approval scope', (text) => text.replace('$(sdfEv2DeploymentSubscriptionId)', '$(subscriptionId)')],
+      ['wrong approval service group', (text) => text.replace('$(sdfEv2ServiceGroup)', 'Platform')],
+      ['approval bypass', (text) => text.replace('workflow: lockbox', 'workflow: test')],
+      ['changed SDF classification', (text) => text.replace('isProduction: false', 'isProduction: true')],
+      ['missing CDN verification', (text) => text.replace(SDF_CDN_VERIFICATION, '')],
+      [
+        'disabled CDN verification',
+        (text) =>
+          text.replace(
+            SDF_CDN_VERIFICATION,
+            SDF_CDN_VERIFICATION.replace(
+              '                inputs:',
+              '                enabled: false\n                inputs:',
+            ),
+          ),
+      ],
+      [
+        'optional CDN verification',
+        (text) =>
+          text.replace(
+            SDF_CDN_VERIFICATION,
+            SDF_CDN_VERIFICATION.replace(
+              '                inputs:',
+              '                continueOnError: true\n                inputs:',
+            ),
+          ),
+      ],
+      [
+        'skipped CDN verification',
+        (text) =>
+          text.replace(
+            SDF_CDN_VERIFICATION,
+            SDF_CDN_VERIFICATION.replace(
+              '                inputs:',
+              '                condition: false\n                inputs:',
+            ),
+          ),
+      ],
+      [
+        'inline instead of verification file',
+        (text) =>
+          text.replace(
+            SDF_CDN_VERIFICATION,
+            SDF_CDN_VERIFICATION.replace('targetType: filePath', 'targetType: inline'),
+          ),
+      ],
+      [
+        'verification after npm publication',
+        (text) => text.replace(SDF_CDN_VERIFICATION, '') + '\n' + SDF_CDN_VERIFICATION,
+      ],
+      [
+        'npm bypassing failed verification',
+        (text) => text.replace('- task: EsrpRelease@10', '- task: EsrpRelease@10\n                condition: always()'),
+      ],
+      [
+        'npm bypassing Lockbox',
+        (text) => text.replace('          - Prod_Lockbox_Approval_Deployment', '          - Check_Skip'),
+      ],
+    ]) {
+      it(`rejects SDF migration regression: ${name}`, async () => {
+        writePipelineConfig(root);
+        const file = path.join(root, 'tools/releases/sdf-release.yml');
+        fs.writeFileSync(file, change(fs.readFileSync(file, 'utf8')));
+        assert.equal(await runWith(['pipeline-config']), ExitCode.failed, lines.join('\n'));
+      });
+    }
+
     it('passes when Prod publishes with tag latest and artifact retention is v6 or later', async () => {
       writePipelineConfig(root);
       assert.equal(await runWith(['pipeline-config']), ExitCode.passed, lines.join('\n'));
