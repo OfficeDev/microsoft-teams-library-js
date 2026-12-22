@@ -158,8 +158,24 @@ Each entry gives the symptom you see, the cause, and the fix. Recovery steps tha
 - **Fix:** a correct skip needs nothing more; re-running it gives the same answer. If a beta is needed anyway, or the
   check failed, queue the pipeline manually with the intended build (SKILL.md, SDF beta); manual runs are never
   skipped. If a run reached Lockbox in a week that should have been skipped, reject the request; nothing publishes
-  before approval. A scheduled run's Lockbox request is raised for the identity Azure DevOps resolves as its
-  requester, not a person who queued it; if that fails as not eligible, see the entry above.
+  before approval. A scheduled run that is due to publish fails its own Lockbox request; see the next entry.
+
+### A scheduled SDF run fails its Lockbox request
+
+- **Symptom:** a Wednesday run of the SDF pipeline passes its first stage and then fails at "Lockbox Approval
+  Request" after several retries. The error names M365 gating's answer for the CI build: no policy ran because the
+  repository is a GitHub repository, and the task could not find its `metadata`. Nothing was published.
+- **Cause:** M365 release gating runs extra auto-trigger policies on a run that a schedule or a trigger started, and
+  one of them (`autotrigger-artifacts-pr-validation`) needs pull request evidence for the CI build. M365 gating
+  doesn't collect that evidence for repositories on github.com, so the policy fails and Lockbox refuses the request
+  ("Auto-trigger policy autotrigger-artifacts-pr-validation failed ... GithubRepoFound_AssociatedBuild"). The 1ES
+  release gating docs say these policies run only for auto-triggered runs.
+- **Fix:** first do SDF steps 2 and 3 for the run's CI build: a stage rerun reuses the run's earlier skip decision, so
+  the live `beta-version` check must pass before either recovery path. Then rerun the failed "Lockbox
+  Approval/Deployment" stage of the same run, as someone with active deploy eligibility. The 1ES docs give that as the
+  mitigation: a stage rerun by a person isn't auto-triggered, so the auto-trigger policies don't run, and the person
+  who reran it becomes the requester. Queuing a manual run with the same build also works; it did for the Nov 25 and
+  Dec 16 betas.
 
 ## Branches and versions
 
