@@ -39,6 +39,14 @@ describe('validOrigins', () => {
       const result = await validateOrigin(messageOrigin, disableCache);
       expect(result).toBe(true);
     });
+    it.each<[string, boolean]>([
+      ['https://fa000000218.resources.office.net', true],
+      ['https://subdomain.fa000000218.resources.office.net', false],
+      ['https://fa000000218.resources.office.net.example.com', false],
+    ])('validateOrigin returns the expected trust decision for %s', async (origin, expected) => {
+      const result = await validateOrigin(new URL(origin), disableCache);
+      expect(result).toBe(expected);
+    });
     it('validateOrigin returns true if origin for subdomains in teams pre-known allowlist', async () => {
       const messageOrigin = new URL('https://test.www.office.com');
       const result = await validateOrigin(messageOrigin, disableCache);
