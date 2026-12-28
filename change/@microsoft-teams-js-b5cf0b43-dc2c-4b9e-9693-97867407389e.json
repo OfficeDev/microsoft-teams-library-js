@@ -1,0 +1,7 @@
+{
+  "type": "minor",
+  "comment": "Added the hidden grouped NAA request diagnostics contract and transport compatibility coverage.",
+  "packageName": "@microsoft/teams-js",
+  "email": "sameera.gajjarapu@microsoft.com",
+  "dependentChangeType": "patch"
+}
