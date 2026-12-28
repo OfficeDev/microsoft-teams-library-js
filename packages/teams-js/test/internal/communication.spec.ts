@@ -5,6 +5,7 @@ import { MessageRequest } from '../../src/internal/messageObjects';
 import { NestedAppAuthMessageEventNames, NestedAppAuthRequest } from '../../src/internal/nestedAppAuthUtils';
 import { ResponseHandler } from '../../src/internal/responseHandler';
 import { ApiName, ApiVersionNumber, getApiVersionTag } from '../../src/internal/telemetry';
+import type { RequestDiagnostics } from '../../src/private/nestedAppAuth/requestDiagnostics';
 import { ErrorCode, FrameContexts, SdkError } from '../../src/public';
 import * as app from '../../src/public/app/app';
 import { UUID } from '../../src/public/uuidObject';
@@ -1895,6 +1896,43 @@ describe('Testing communication', () => {
     });
 
     describe('responding to nestedAppAuthRequest', () => {
+      test.each([true, false])('preserves request-local grouped diagnostics (success=%s)', async (success) => {
+        const diagnostics: RequestDiagnostics = {
+          schemaVersion: 2,
+          sdk: { name: '@azure/msal-browser', version: 'example' },
+          executionContext: { platform: 'Windows', fallbackOccurred: true },
+          executionTime: { queuedDurationMs: 0 },
+          extensions: {
+            msalJs: { platformAttempted: true, platformTransport: 'extension', webAttempted: true },
+            future: { kept: true },
+          },
+        };
+        const responses = [
+          JSON.stringify({
+            messageType: NestedAppAuthMessageEventNames.Response,
+            requestId: 'second-request',
+            success,
+            diagnostics,
+          }),
+          JSON.stringify({
+            messageType: NestedAppAuthMessageEventNames.Response,
+            requestId: 'first-request',
+            success: true,
+          }),
+        ];
+        utils.mockWindow.parent = utils.mockWindow.top;
+        await setupNAABridge();
+        const callback = jest.fn();
+        communication.Communication.currentWindow.nestedAppAuthBridge.addEventListener('message', callback);
+
+        for (const response of responses) {
+          utils.respondToMessage({ id: 0, data: validMessage, func: 'nestedAppAuth.execute' }, false, response);
+          await new Promise(process.nextTick);
+        }
+
+        expect(callback.mock.calls).toEqual(responses.map((response) => [response]));
+      });
+
       test('should respond to a valid nestedAppAuthRequest with a nestedAppAuthResponse', async () => {
         const onMessageReceivedCb = jest.fn();
 

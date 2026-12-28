@@ -1,4 +1,5 @@
 import { nestedAppAuthBridge } from '../../src/private';
+import type { RequestDiagnostics } from '../../src/private/nestedAppAuth/requestDiagnostics';
 
 interface NestedAppAuthBridge {
   addEventListener: (eventName: 'message', callback: (response: string) => void) => void;
@@ -26,6 +27,46 @@ describe('NestedAppAuthBridge', () => {
       removeEventListener: jest.fn(),
       postMessage: jest.fn(),
     };
+  });
+
+  it.each([true, false])('preserves grouped diagnostics on a response (success=%s)', (success) => {
+    const diagnostics: RequestDiagnostics = {
+      schemaVersion: 2,
+      sdk: { name: 'oneauth', version: 'example' },
+      host: { name: 'Host' },
+      executionContext: { platform: 'Windows', brokerUsed: true },
+      executionTime: { requestDurationMs: 12.5 },
+      extensions: { future: { value: [true, null, { preserved: 'yes' }] } },
+    };
+    const response = JSON.stringify({
+      messageType: 'NestedAppAuthResponse',
+      requestId: 'original-request',
+      success,
+      ...(success ? { token: { access_token: 'test-token' } } : { error: { code: 'test-error' } }),
+      diagnostics,
+    });
+    nestedAppAuthBridge.initialize(mockWindow as unknown as Window, mockOrigin);
+    const callback = jest.fn();
+    mockWindow.nestedAppAuthBridge!.addEventListener('message', callback);
+    const handler = mockWindow.addEventListener.mock.calls[0][1] as (event: unknown) => void;
+    handler({ origin: mockOrigin, source: mockWindow.top, data: { args: [null, response] } });
+
+    expect(callback).toHaveBeenCalledTimes(1);
+    expect(callback).toHaveBeenCalledWith(response);
+  });
+
+  it('preserves opt-in request telemetry without adding it to legacy requests', () => {
+    mockWindow.top = { postMessage: jest.fn() };
+    nestedAppAuthBridge.initialize(mockWindow as unknown as Window, mockOrigin);
+    const bridge = mockWindow.nestedAppAuthBridge!;
+    for (const tokenParams of [{ scope: 'test' }, { scope: 'test', telemetry: { scenarioTag: 'file.open' } }]) {
+      const request = JSON.stringify({ messageType: 'NestedAppAuthRequest', requestId: 'request', tokenParams });
+      bridge.postMessage(request);
+      expect(mockWindow.top.postMessage).toHaveBeenLastCalledWith(
+        expect.objectContaining({ func: 'nestedAppAuth.execute', data: request }),
+        mockOrigin,
+      );
+    }
   });
 
   it('should attach bridge to window if not already present', () => {

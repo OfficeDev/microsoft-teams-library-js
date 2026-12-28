@@ -1,5 +1,7 @@
 import { v4 as generateUUID } from 'uuid';
 
+export type { RequestDiagnostics } from './requestDiagnostics';
+
 /**
  * @beta
  * @hidden
