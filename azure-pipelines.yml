@@ -33,6 +33,13 @@ extends:
       name: Azure-Pipelines-1ESPT-ExDShared
       image: windows-latest
       os: windows
+    # 1ES network isolation (S360 SFI-ES4.2.4, Default Deny): block every outbound connection 1ES hasn't vetted,
+    # https://aka.ms/1es/netiso/DefaultDeny. The one other host the Android E2E jobs need that 1ES lets a pipeline
+    # name is the Teams test tab (OfficeDev/microsoft-teams-test-tab); up to four *.azurewebsites.net hosts are allowed.
+    settings:
+      networkIsolationPolicy: DefaultDeny
+      networkIsolationAdditionalDomainAllowList:
+        - teams-test-tab.azurewebsites.net
     sdl:
       eslint:
         configuration: 'required'
