@@ -7,7 +7,7 @@
 ## Questions and Requests
 
 - **Everyone:** open a [GitHub issue](https://github.com/OfficeDev/microsoft-teams-library-js/issues) for bugs, questions and feature requests.
-- **Microsoft employees:** post questions, feature requests and contribution proposals in the [MetaOS Hub SDK](https://teams.microsoft.com/l/channel/19%3a542c41bd1cf447ba9de5149a52842f2a%40thread.tacv2/MetaOS%2520Hub%2520SDK?groupId=1e1913ee-1d2b-4655-bcc3-dbfe7dc3c55e&tenantId=72f988bf-86f1-41af-91ab-2d7cd011db47) channel in Microsoft Teams. The link opens only for Microsoft accounts. Asking there rather than in a group chat or 1:1 means everyone can see the answer.
+- **Microsoft employees:** post questions, feature requests and contribution proposals in the [MetaOS Hub SDK and TeamsJS](https://teams.microsoft.com/l/channel/19%3a542c41bd1cf447ba9de5149a52842f2a%40thread.tacv2/MetaOS%2520Hub%2520SDK%2520and%2520TeamsJS?groupId=1e1913ee-1d2b-4655-bcc3-dbfe7dc3c55e&tenantId=72f988bf-86f1-41af-91ab-2d7cd011db47) channel in Microsoft Teams. The link opens only for Microsoft accounts. Asking there rather than in a group chat or 1:1 means everyone can see the answer.
 - **What to include:** what you need and why, its priority (P1: blocks your release date, P2: needed this quarter, P3: nice to have), the date you need it by, and a contact. We reply within 1 business day and triage requests weekly.
 - **Security vulnerabilities:** follow [SECURITY.md](SECURITY.md), never a public issue.
 
@@ -18,7 +18,7 @@ Write access comes from the [Teams Client SDK Contributors](https://github.com/o
 1. **Use a standard GitHub.com account**, not an EMU account. EMU accounts can't join OfficeDev.
 2. **Link it to Microsoft** at [repos.opensource.microsoft.com/link](https://repos.opensource.microsoft.com/link).
 3. **Join OfficeDev** at [repos.opensource.microsoft.com/orgs/OfficeDev/join](https://repos.opensource.microsoft.com/orgs/OfficeDev/join).
-4. **Request the team** at [repos.opensource.microsoft.com/orgs/OfficeDev/teams/teams-client-sdk-contributors/join](https://repos.opensource.microsoft.com/orgs/OfficeDev/teams/teams-client-sdk-contributors/join), with a one-line reason. A team maintainer approves it. If nothing happens within 2 working days, ask in the MetaOS Hub SDK channel.
+4. **Request the team** at [repos.opensource.microsoft.com/orgs/OfficeDev/teams/teams-client-sdk-contributors/join](https://repos.opensource.microsoft.com/orgs/OfficeDev/teams/teams-client-sdk-contributors/join), with a one-line reason. A team maintainer approves it. If nothing happens within 2 working days, ask in the MetaOS Hub SDK and TeamsJS channel.
 
 If the GitHub team page shows you a 404, use the portal links above instead.
 
