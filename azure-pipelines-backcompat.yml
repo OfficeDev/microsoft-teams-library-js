@@ -43,8 +43,8 @@ resources:
       type: git
       name: 1ESPipelineTemplates/OfficePipelineTemplates
       ref: refs/tags/release
-    # Hub SDK test hosts are checked out from their GitHub repositories (microsoft.ghe.com) through the ISS
-    # service connection below; the Azure DevOps copies under ISS no longer get changes.
+    # Hub SDK test hosts are checked out from their GitHub repositories on microsoft.ghe.com through the
+    # microsoft.ghe.com_bic service connection (the bic org); the Azure DevOps copies under ISS no longer get changes.
     - repository: AppHostingSdkV3
       type: github
       endpoint: microsoft.ghe.com_bic
