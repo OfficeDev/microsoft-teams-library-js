@@ -56,7 +56,7 @@ pnpm prettier                               # format
 
 Notes:
 
-- `test/internal/umdExportParity.spec.ts` reads the built UMD bundle, so run `pnpm build-webpack` (or `pnpm build`) before a full `pnpm test` on a fresh checkout.
+- `test/internal/umdExportParity.spec.ts` reads the built UMD bundle, so run `pnpm --filter @microsoft/teams-js build-webpack` (or `pnpm build`) before a full `pnpm test` on a fresh checkout.
 - The test apps import `@microsoft/teams-js` through its built output (`workspace:*`), so build after changing the library and before building or running an app.
 - The Playwright and Cypress E2E suites run in the Azure DevOps PR pipeline (`tools/yaml-templates/web-e2e-*.yml`) against the built test app. The runners are not in this repo; don't try to run them locally.
 

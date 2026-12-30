@@ -1,6 +1,6 @@
 ---
 applyTo: "**"
-excludeAgent: "coding-agent"
+excludeAgent: "cloud-agent"
 ---
 
 # TeamsJS code review focus
