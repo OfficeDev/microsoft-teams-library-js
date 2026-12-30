@@ -5,27 +5,18 @@
     <div id="errorMessage" style="font-size: 30px"></div>
   </head>
   <body>
+    <script src="authRedirect.js"></script>
     <script>
-      const params = new URLSearchParams(window.location.search);
-      const result = params.get('code');
-      const { authId, method, hostName } = JSON.parse(params.get('state'));
-
-      // Redirect back to Orange host
-      if (method === 'deeplink') {
-        const storedRedirectUrl = sessionStorage.getItem('hostRedirectUrl');
-        if (storedRedirectUrl) {
-          if (storedRedirectUrl.includes('{result}')) {
-            window.location.href = storedRedirectUrl.replace('{result}', result);
-          } else {
-            const url = new URL(storedRedirectUrl);
-            url.searchParams.append('result', result);
-            window.location.href = url.toString();
-          }
-        } else if (hostName === 'Orange') {
-          window.location.href = `msorange://testapp.com/auth_callback?authId=${authId}&result=${result}`;
-        }
+      // Redirect back to the host app, only to an allowed target; see authRedirect.js
+      const navigation = AuthRedirect.getAuthEndNavigation(
+        window.location.href,
+        sessionStorage.getItem('hostRedirectUrl'),
+      );
+      if (navigation.url) {
+        window.location.href = navigation.url;
+      } else {
+        document.getElementById('errorMessage').textContent = navigation.error;
       }
-      document.getElementById('errorMessage').textContent = 'Unable to redirect back to the App';
     </script>
   </body>
 </html>
