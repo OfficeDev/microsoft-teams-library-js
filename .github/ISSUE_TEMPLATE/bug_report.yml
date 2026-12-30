@@ -77,7 +77,7 @@ body:
     id: channel-thread
     attributes:
       label: Channel thread
-      description: "Optional, for Microsoft employees. If you posted in the MetaOS Hub SDK channel, paste the thread's link (in Teams: More options, then Copy link). After you submit, reply in the thread with this issue's link."
+      description: "Optional, for Microsoft employees. If you posted in the MetaOS Hub SDK and TeamsJS channel, paste the thread's link (in Teams: More options, then Copy link). After you submit, reply in the thread with this issue's link."
     validations:
       required: false
   - type: textarea
