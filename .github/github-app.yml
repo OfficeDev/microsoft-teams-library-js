@@ -1,0 +1,34 @@
+instructions: |
+  Follow AGENTS.md; it is the canonical repository guidance.
+
+  A new worktree has no node_modules, and nothing installs automatically, so a session that
+  only reads or edits code starts at once. Before you build, test or lint, run
+  "Install dependencies" (pnpm 9.15.9 or later and Node 18 or later; the repo uses public npm).
+
+  The test apps import @microsoft/teams-js through its built output, and one unit test reads
+  the built UMD bundle, so run "Build" after install and after changing packages/teams-js.
+  Every change under packages/teams-js needs a change file: run `pnpm changefile`
+  (interactive) and commit its output.
+
+  Before you finish a change, follow "Before you finish a change" in AGENTS.md: run
+  "Build and lint" and the unit tests for what you changed (`pnpm exec jest <test-file>`
+  from packages/teams-js; "Unit tests" below runs them all), put the commands and results in
+  the PR, add matching E2E test data in apps/teams-test-app/e2e-test-data for behavior you
+  change, and never delete, skip or loosen a test to make a check pass.
+
+scripts:
+  - name: Install dependencies
+    command: pnpm install --frozen-lockfile
+  - name: Build
+    command: pnpm --filter @microsoft/teams-js build-rollup && pnpm --filter @microsoft/teams-js build-webpack
+  - name: Build and lint
+    command: pnpm build
+  - name: Lint
+    command: pnpm lint
+  - name: Unit tests
+    command: pnpm test
+  - name: Check change files
+    # Same check the PR build runs; it fails when a change file is missing.
+    command: node enforceBeachball.js
+  - name: Validate E2E test data
+    command: pnpm validate-test-schema
