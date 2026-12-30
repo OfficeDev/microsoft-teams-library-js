@@ -14,9 +14,9 @@ parameters:
 
 steps:
   - checkout: self
+  # No persistCredentials: this job runs PR code and nothing here runs git against the host checkout.
   - checkout: ${{ parameters.androidAppHostingSdkGitPath }}
     path: androidHost
-    persistCredentials: true
 
   - task: NodeTool@0
     inputs:
