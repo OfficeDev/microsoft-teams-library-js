@@ -75,7 +75,7 @@ pnpm changefile     # interactive; writes a JSON file under change/. Commit it.
 
 ## Bundle size (size-limit)
 
-Root `package.json` `size-limit` has three entries against `packages/teams-js/dist/esm/packages/teams-js/src/index.js`: `{ app, authentication, pages }` (limit `61.42 KB`), `{ nestedAppAuthBridge }` (`4 KB`) and `*` (no limit, informational). The first two guard tree-shaking. `size-limit-explanation` in the same file says what to do when one fails.
+The size limits live in the `size-limit` entries of the root `package.json`; read the current limits there, not from this file. They measure `packages/teams-js/dist/esm/packages/teams-js/src/index.js` for `{ app, authentication, pages }`, for `{ nestedAppAuthBridge }`, and for `*` (informational). The first two guard tree-shaking. `size-limit-explanation` in the same file says what to do when one fails.
 
 - Run `pnpm build` (or `pnpm size` after a build) before you finish a change that touches `src/`.
 - CI builds on `main` stamp the package version as `-beta.N` (`packages/teams-js/prepBetaRelease.cjs`, run by `tools/yaml-templates/build-test-publish.yml`), which makes the bundle slightly larger than your local build. Leave headroom: if your local size lands close to a limit, say so in the PR.
