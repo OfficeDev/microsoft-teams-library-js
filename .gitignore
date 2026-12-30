@@ -23,6 +23,7 @@ yarn-error.log
 /tools/bundle-size-tools/bundle-analysis-app/bundleAnalysis
 
 # UT results
+/apps/*/test-results
 /packages/*/test-results
 /test-results
 /tools/*/test-results

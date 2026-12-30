@@ -13,7 +13,7 @@
     "jsx": "react",
     "sourceMap": true
   },
-  "include": ["src", "fixture-contract"],
+  "include": ["src", "fixture-contract", "test"],
   "exclude": [
     "**/build/*",
     "build",
