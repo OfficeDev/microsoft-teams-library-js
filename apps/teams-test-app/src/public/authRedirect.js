@@ -12,11 +12,12 @@
   const googleAuthUrl = 'https://accounts.google.com/o/oauth2/v2/auth';
   const googleClientId = '1073583513214-oplf5k63msf7at9rcj68vbrh265803vo.apps.googleusercontent.com';
 
-  // Matched on scheme, host and path; the query (authId, result) is free.
+  // Matched on everything before the query, which is free (authId, result). Compared as text because Chromium before 130
+  // reports no host for custom schemes.
   const hostAppLinkAllowlist = [
-    { protocol: 'msorange:', host: 'teams.microsoft.com', pathname: '/l/auth-callback' },
-    { protocol: 'msteams:', host: 'teams.microsoft.com', pathname: '/l/auth-callback' },
-    { protocol: 'msorange:', host: 'testapp.com', pathname: '/auth_callback' },
+    'msorange://teams.microsoft.com/l/auth-callback',
+    'msteams://teams.microsoft.com/l/auth-callback',
+    'msorange://testapp.com/auth_callback',
   ];
 
   function getAllowedRedirectUrl(target, pageUrl, options) {
@@ -39,12 +40,24 @@
 
     const isSameOrigin = (url.protocol === 'https:' || url.protocol === 'http:') && url.origin === page.origin;
     const isHostAppLink =
-      !!(options && options.allowHostAppLinks) &&
-      hostAppLinkAllowlist.some(
-        (allowed) =>
-          url.protocol === allowed.protocol && url.host === allowed.host && url.pathname === allowed.pathname,
-      );
+      !!(options && options.allowHostAppLinks) && hostAppLinkAllowlist.includes(url.href.split(/[?#]/)[0]);
     return isSameOrigin || isHostAppLink ? url.href : null;
+  }
+
+  function isAbsoluteUrl(value) {
+    try {
+      return !!new URL(value);
+    } catch (e) {
+      return false;
+    }
+  }
+
+  function parseState(value) {
+    try {
+      return JSON.parse(value) || {};
+    } catch (e) {
+      return {};
+    }
   }
 
   function getAuthStartNavigation(pageUrl) {
@@ -54,7 +67,9 @@
     const method = params.get('oauthRedirectMethod');
     const redirectUri = params.get('redirect_uri');
     const hostName = params.get('hostName');
-    const state = `{"authId":"${authId}","method":"${method}","hostName":"${hostName}"}`;
+    const state = encodeURIComponent(
+      JSON.stringify({ authId: `${authId}`, method: `${method}`, hostName: `${hostName}` }),
+    );
 
     const target = getAllowedRedirectUrl(redirectUri || 'auth_end.html', pageUrl);
     if (!target) {
@@ -75,13 +90,15 @@
     const query = Object.entries(queryObj)
       .map(([k, v]) => `&${k}=${v}`)
       .join('');
-    return { url: `${googleAuthUrl}?redirect_uri=${target}${query}` };
+    // Google matches redirect_uri exactly, so an absolute one is sent as given rather than normalized.
+    const googleRedirectUri = redirectUri && isAbsoluteUrl(redirectUri) ? redirectUri : target;
+    return { url: `${googleAuthUrl}?redirect_uri=${encodeURIComponent(googleRedirectUri)}${query}` };
   }
 
   function getAuthEndNavigation(pageUrl, storedRedirectUrl) {
     const params = new URL(pageUrl).searchParams;
     const result = params.get('code');
-    const { authId, method, hostName } = JSON.parse(params.get('state'));
+    const { authId, method, hostName } = parseState(params.get('state'));
     const failure = { error: 'Unable to redirect back to the App' };
 
     if (method !== 'deeplink') {
@@ -106,7 +123,9 @@
         : { error: 'Unable to redirect back to the App: hostRedirectUrl is not an allowed redirect target' };
     }
     if (hostName === 'Orange') {
-      return { url: `msorange://testapp.com/auth_callback?authId=${authId}&result=${result}` };
+      return {
+        url: `msorange://testapp.com/auth_callback?authId=${encodeURIComponent(authId)}&result=${encodeURIComponent(result)}`,
+      };
     }
     return failure;
   }

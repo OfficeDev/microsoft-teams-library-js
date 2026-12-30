@@ -66,6 +66,42 @@ describe('AuthRedirect.getAllowedRedirectUrl', () => {
   );
 });
 
+// Chromium before 130 (still found in older Android WebViews) parses custom schemes as opaque paths: no host, and the
+// host stays in the pathname.
+describe('AuthRedirect host app links on a browser without custom-scheme hosts', () => {
+  const RealURL = global.URL;
+  const isWebUrl = (url: URL): boolean => /^https?:$/.test(url.protocol);
+
+  class OpaquePathURL extends RealURL {
+    public get host(): string {
+      return isWebUrl(this) ? super.host : '';
+    }
+    public get pathname(): string {
+      return isWebUrl(this) ? super.pathname : `//${super.host}${super.pathname}`;
+    }
+  }
+
+  beforeEach(() => {
+    global.URL = OpaquePathURL as unknown as typeof URL;
+  });
+  afterEach(() => {
+    global.URL = RealURL;
+  });
+
+  it.each(hostAppLinks)('still redirects to %s', (_name, appLink) => {
+    const nav = AuthRedirect.getAuthEndNavigation(endUrl('code123', 'deeplink'), appLink);
+    expect(nav).toEqual({ url: `${appLink}?result=code123` });
+  });
+
+  it('still refuses an unlisted app link', () => {
+    const nav = AuthRedirect.getAuthEndNavigation(
+      endUrl('code123', 'deeplink'),
+      'msteams://example.com/l/auth-callback',
+    );
+    expect(nav.url).toBeUndefined();
+  });
+});
+
 describe('AuthRedirect.getAuthStartNavigation', () => {
   it('sends a mock flow to the sibling auth_end.html when no redirect_uri is given', () => {
     const nav = AuthRedirect.getAuthStartNavigation(
@@ -91,8 +127,41 @@ describe('AuthRedirect.getAuthStartNavigation', () => {
   });
 
   it('keeps sending the real flow to the identity provider with the redirect_uri', () => {
-    const nav = AuthRedirect.getAuthStartNavigation(startUrl({ redirect_uri: endPage }));
-    expect(nav.url.startsWith(`https://accounts.google.com/o/oauth2/v2/auth?redirect_uri=${endPage}&`)).toBe(true);
+    const url = new URL(AuthRedirect.getAuthStartNavigation(startUrl({ redirect_uri: endPage })).url);
+    expect(url.origin + url.pathname).toBe('https://accounts.google.com/o/oauth2/v2/auth');
+    expect(url.searchParams.getAll('redirect_uri')).toEqual([endPage]);
+    expect(url.searchParams.get('scope')).toBe('email profile');
+  });
+
+  it.each([
+    ['a mixed-case host', 'https://LOCALHOST:4000/auth_end.html', startPage],
+    ['an explicit default port', 'https://contoso.com:443/auth_end.html', 'https://contoso.com/auth_start.html'],
+  ])('sends the identity provider the exact redirect_uri it was given for %s', (_name, redirectUri, page) => {
+    const nav = AuthRedirect.getAuthStartNavigation(`${page}?${new URLSearchParams({ redirect_uri: redirectUri })}`);
+    expect(new URL(nav.url).searchParams.getAll('redirect_uri')).toEqual([redirectUri]);
+  });
+
+  it('keeps redirect_uri and authId values from adding parameters to the identity provider request', () => {
+    const redirectUri = `${pageOrigin}/x&redirect_uri=https://example.com/cb&client_id=other`;
+    const nav = AuthRedirect.getAuthStartNavigation(
+      startUrl({ redirect_uri: redirectUri, authId: 'a&client_id=other' }),
+    );
+    const params = new URL(nav.url).searchParams;
+    expect(params.getAll('redirect_uri')).toEqual([redirectUri]);
+    expect(params.getAll('client_id')).toHaveLength(1);
+    expect(params.get('client_id')).not.toBe('other');
+  });
+
+  it('round-trips an authId with reserved characters through the mock flow', () => {
+    const authId = 'a"b&code=other#c';
+    const start = AuthRedirect.getAuthStartNavigation(
+      startUrl({ mockOAuth: 'true', authId, oauthRedirectMethod: 'deeplink', hostName: 'Orange' }),
+    );
+    expect(new URL(start.url).searchParams.getAll('code')).toEqual(['test_auth_code_1234']);
+    const end = AuthRedirect.getAuthEndNavigation(start.url, null);
+    expect(end.url).toBe(
+      `msorange://testapp.com/auth_callback?authId=${encodeURIComponent(authId)}&result=test_auth_code_1234`,
+    );
   });
 
   it.each([...refusedTargets, ...hostAppLinks])('does not navigate in a mock flow for %s', (_name, target) => {
@@ -130,6 +199,16 @@ describe('AuthRedirect.getAuthEndNavigation', () => {
   it('keeps the built-in Orange callback when nothing is stored', () => {
     const nav = AuthRedirect.getAuthEndNavigation(endUrl('code123', 'deeplink', 'Orange'), null);
     expect(nav).toEqual({ url: 'msorange://testapp.com/auth_callback?authId=a1&result=code123' });
+  });
+
+  it.each([
+    ['missing', '?code=code123'],
+    ['empty', '?code=code123&state='],
+    ['not JSON', '?code=code123&state=abc'],
+    ['null', '?code=code123&state=null'],
+  ])('reports an error when state is %s', (_name, query) => {
+    const nav = AuthRedirect.getAuthEndNavigation(`${endPage}${query}`, `${pageOrigin}/done`);
+    expect(nav).toEqual({ error: 'Unable to redirect back to the App' });
   });
 
   it('does not redirect when the method is not deeplink', () => {
