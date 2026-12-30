@@ -1,8 +1,12 @@
-# Dependabot for TeamsJS: security updates only.
+# Dependabot for TeamsJS: security updates only for npm and NuGet, plus weekly GitHub Actions updates.
 #
 # open-pull-requests-limit: 0 turns off version-update PRs. Security updates have their
 # own limit and still open, grouped into one PR per ecosystem so a batch of alerts on
 # the same release doesn't become a pile of conflicting lockfile PRs.
+#
+# GitHub Actions is the exception: it gets weekly version updates, grouped into one PR, so the
+# full-length commit SHAs that workflows pin to don't go stale. The 7-day cooldown skips a release
+# until it is a week old. The entry comes from #3182.
 #
 # Dev-only transitive alerts that need a pnpm.overrides entry in package.json can't be
 # fixed by Dependabot; those still need a human PR.
@@ -31,5 +35,18 @@ updates:
     groups:
       nuget-security:
         applies-to: security-updates
+        patterns:
+          - '*'
+  - package-ecosystem: github-actions
+    directory: /
+    schedule:
+      interval: weekly
+    cooldown:
+      default-days: 7
+    labels:
+      - dependencies
+      - github_actions
+    groups:
+      github-actions:
         patterns:
           - '*'
