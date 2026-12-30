@@ -10,6 +10,11 @@
 #
 # Dev-only transitive alerts that need a pnpm.overrides entry in package.json can't be
 # fixed by Dependabot; those still need a human PR.
+#
+# Change file: if a grouped PR changes a file under packages/teams-js (its package.json), the
+# pipeline's enforceBeachball.js step fails it. The code owner who merges it runs
+# pnpm changefile on the PR branch (type patch) and pushes the file in change/. Nothing
+# adds it automatically. PRs that only change the root package.json or pnpm-lock.yaml need none.
 version: 2
 updates:
   - package-ecosystem: npm
