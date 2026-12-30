@@ -33,6 +33,7 @@ const refusedTargets: Array<[string, string]> = [
   ['an unlisted host on an app link scheme', 'msorange://example.com/auth_callback'],
   ['an app link host with a lookalike suffix', 'msteams://teams.microsoft.com.example.com/l/auth-callback'],
   ['an app link host on an unlisted path', 'msorange://teams.microsoft.com/l/other'],
+  ['an app link with a longer path', 'msteams://teams.microsoft.com/l/auth-callback/x'],
   ['an unlisted app scheme', 'intent://teams.microsoft.com/l/auth-callback'],
 ];
 
@@ -141,6 +142,15 @@ describe('AuthRedirect.getAuthStartNavigation', () => {
     expect(new URL(nav.url).searchParams.getAll('redirect_uri')).toEqual([redirectUri]);
   });
 
+  it.each(['https:example.com/cb', 'https:/example.com/cb', 'https:\\example.com\\cb'])(
+    'sends the identity provider the checked URL, not %s, when the two could name different hosts',
+    (redirectUri) => {
+      const nav = AuthRedirect.getAuthStartNavigation(startUrl({ redirect_uri: redirectUri }));
+      const sent = nav.url && new URL(nav.url).searchParams.get('redirect_uri');
+      expect(sent === undefined || new URL(sent).origin === pageOrigin).toBe(true);
+    },
+  );
+
   it('keeps redirect_uri and authId values from adding parameters to the identity provider request', () => {
     const redirectUri = `${pageOrigin}/x&redirect_uri=https://example.com/cb&client_id=other`;
     const nav = AuthRedirect.getAuthStartNavigation(
@@ -199,6 +209,11 @@ describe('AuthRedirect.getAuthEndNavigation', () => {
   it('keeps the built-in Orange callback when nothing is stored', () => {
     const nav = AuthRedirect.getAuthEndNavigation(endUrl('code123', 'deeplink', 'Orange'), null);
     expect(nav).toEqual({ url: 'msorange://testapp.com/auth_callback?authId=a1&result=code123' });
+  });
+
+  it('encodes the code in the built-in Orange callback', () => {
+    const nav = AuthRedirect.getAuthEndNavigation(endUrl('4/a&authId=other#x', 'deeplink', 'Orange'), null);
+    expect(nav).toEqual({ url: 'msorange://testapp.com/auth_callback?authId=a1&result=4%2Fa%26authId%3Dother%23x' });
   });
 
   it.each([

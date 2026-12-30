@@ -44,9 +44,9 @@
     return isSameOrigin || isHostAppLink ? url.href : null;
   }
 
-  function isAbsoluteUrl(value) {
+  function parsesTo(value, expectedUrl) {
     try {
-      return !!new URL(value);
+      return new URL(value).href === expectedUrl;
     } catch (e) {
       return false;
     }
@@ -90,8 +90,8 @@
     const query = Object.entries(queryObj)
       .map(([k, v]) => `&${k}=${v}`)
       .join('');
-    // Google matches redirect_uri exactly, so an absolute one is sent as given rather than normalized.
-    const googleRedirectUri = redirectUri && isAbsoluteUrl(redirectUri) ? redirectUri : target;
+    // Google matches redirect_uri exactly, so one that means the checked URL on its own is sent as given, not normalized.
+    const googleRedirectUri = parsesTo(redirectUri, target) ? redirectUri : target;
     return { url: `${googleAuthUrl}?redirect_uri=${encodeURIComponent(googleRedirectUri)}${query}` };
   }
 
